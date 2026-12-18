@@ -1,1 +1,0 @@
-# Using built-in AWS Lambda Python libraries (boto3 + urllib) so sam build needs zero Docker
