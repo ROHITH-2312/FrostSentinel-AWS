@@ -30,7 +30,7 @@ SLOTS = [
 # Thresholds are our assumptions, not medical facts.
 SEVERE_BELOW_C = 6    # below 6C  -> Severe
 COLD_UPTO_C = 12      # 6 to 12C  -> Cold, above 12C -> Normal
-MAX_OUTDOOR_HOURS = {"Normal": 4, "Cold": 2, "Severe": 2}
+from planner import MAX_OUTDOOR_HOURS  # single source of truth lives in planner.py
 
 # Fake temperatures for the "Simulate Cold Wave" switch (demo never depends on real weather)
 COLD_WAVE_TEMPS = {22: 10.0, 0: 7.0, 2: 4.0, 4: 3.0}

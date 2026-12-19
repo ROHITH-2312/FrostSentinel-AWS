@@ -129,6 +129,42 @@ Resources:
             Schedule: rate(6 hours)
             Description: Fetches overnight feels-like forecast from Open-Meteo
 
+  # 6. Roster Lambda: seed demo data, generate roster, read roster
+  RosterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: roster.lambda_handler
+      Timeout: 29
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GuardsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PostsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ShiftsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ForecastsTable
+      Events:
+        SeedApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /seed
+            Method: POST
+        GenerateApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /roster/generate
+            Method: POST
+        GetRosterApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /roster
+            Method: GET
+
 Outputs:
   ApiBaseUrl:
     Description: Your live AWS API URL
