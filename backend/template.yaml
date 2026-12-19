@@ -106,6 +106,29 @@ Resources:
             Path: /health
             Method: GET
 
+  # 5. Weather Forecast Lambda (EventBridge every 6h + manual API trigger)
+  ForecastFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: forecast.lambda_handler
+      Timeout: 20
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ForecastsTable
+      Events:
+        RefreshForecastApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /forecast/refresh
+            Method: POST
+        ScheduledForecastFetch:
+          Type: Schedule
+          Properties:
+            Schedule: rate(6 hours)
+            Description: Fetches overnight feels-like forecast from Open-Meteo
+
 Outputs:
   ApiBaseUrl:
     Description: Your live AWS API URL
