@@ -1,113 +1,35 @@
-# FrostSentinel AI — Frontend Components
+# FrostSentinel AI frontend
 
-Pure, props-driven React + Tailwind CSS components for the FrostSentinel AI winter workforce safety dashboard.
+The React and Vite source for the winter shift demo is in this folder. In the downloadable ZIP, open the standalone FrostSentinel.html in the parent folder for a quick preview.
 
-## Local Setup (Windows PowerShell)
+## Local development
 
-```powershell
-npm create vite@latest frontend -- --template react
-cd frontend
-npm install
-npm install tailwindcss @tailwindcss/vite lucide-react recharts
+Use Node.js 22.12+ or a current Node.js 24 LTS release. In File Explorer, open the frontend folder containing package.json. Type cmd into the address bar and press Enter.
+
+```cmd
+npm ci
 npm run dev
 ```
 
-`src/main.jsx` is currently pointed at `src/DemoHarness.jsx` so you can test all 6 components offline with simulated `setTimeout` callbacks.
+Open the local address printed by Vite. Leave the terminal running while editing. Stop it with Ctrl+C.
 
----
+## Checks and builds
 
-## Component Reference
+- `npm test` runs the sample data and scheduling tests.
+- `npm run build` creates a static web build in dist. Serve that directory over HTTP.
+- `npm run preview` previews the last web build.
+- `npm run offline` builds the web app and refreshes ../FrostSentinel.html. The bundled page embeds scripts, styles, icons, fonts, imagery and third-party notices. It has no external runtime dependencies.
 
-### 1. `WeatherBar.jsx`
-Displays the 4 overnight feels-like temperature slots (`22:00-00:00` through `04:00-06:00`), a `Simulate Cold Wave` switch, and per-slot severity override dropdowns.
+## Project structure
 
-- **Props & Defaults:**
-  - `forecastSlots = []`: `Array<{ slot: string, feels_like_c: number, label: 'Normal' | 'Cold' | 'Severe', overridden?: boolean }>`
-  - `coldWaveOn = false`: `boolean`
-  - `onToggleColdWave = () => {}`: `(nextValue: boolean) => void`
-  - `onOverrideSlot = () => {}`: `(slot: string, newLabel: string) => void`
+- `src/App.jsx` owns navigation and shared shift state.
+- `src/shift.js` contains the four sample two-hour windows, guard fixtures, scenario thresholds, comparison, fallback cover, and simulated conflicts.
+- `src/components` contains the forecast and chart, exposure list, comparison, conflict test, bilingual sample briefing, absence dialog and scenery.
+- `src/index.css` contains the responsive layouts, typography, motion and reduced-motion rules.
+- `src/assets` contains the original winter illustration assets. `public/third-party.txt` contains third-party license notices.
 
-```jsx
-<WeatherBar
-  forecastSlots={forecastSlots}
-  coldWaveOn={coldWaveOn}
-  onToggleColdWave={handleToggleColdWave}
-  onOverrideSlot={handleOverrideSlot}
-/>
-```
+The frontend uses sample data in memory, and refresh resets the state. Both the lock simulation and the email preview are local demonstrations. There is no cloud connection. The date is the device-local date on which the shift starts. Between midnight and 06:00 the app shows the previous evening’s date.
 
-### 2. `CallInModal.jsx`
-Accessible modal (Esc, backdrop click, focus trap) for reporting a guard unavailable and previewing the minimal rule-based re-plan and SNS email.
+## Demo calculations
 
-- **Props & Defaults:**
-  - `guards = []`: `Array<{ id: string, name: string, age?: number, risk_score?: number, exposed_hours?: number, severe_slots?: number, available?: boolean }>`
-  - `selectedGuard = ''`: `string`
-  - `onReportUnavailable = () => {}`: `(guardId: string) => Promise<void> | void`
-  - `lastResult = null`: `{ guard_name, slots_updated, slots_untouched, replacement_guard, post, feels_like_c, outdoor_limit_hours, warmup_break_time, email_preview: { subject, body } } | null`
-  - `isOpen = false`: `boolean`
-  - `onClose = () => {}`: `() => void`
-
-```jsx
-<CallInModal
-  guards={guards}
-  selectedGuard={selectedGuardId}
-  onReportUnavailable={handleReportUnavailable}
-  lastResult={lastResult}
-  isOpen={isModalOpen}
-  onClose={() => setIsModalOpen(false)}
-/>
-```
-
-### 3. `FairnessPanel.jsx`
-Horizontal exposure bar chart sorted by `exposed_hours` descending, highlighting the highest-exposure guard and showing severe-cold slot counts.
-
-- **Props & Defaults:**
-  - `guards = []`: `Array<{ id, name, exposed_hours, severe_slots, available }>`
-
-```jsx
-<FairnessPanel guards={guards} />
-```
-
-### 4. `ConflictCard.jsx`
-Demonstrates DynamoDB conditional write conflict handling with side-by-side Request A / Request B cards and a numbered execution trace.
-
-- **Props & Defaults:**
-  - `onRunConflictDemo = () => {}`: `() => void`
-  - `conflictTrace = null`: `{ request_a: { status, guard, result }, request_b: { status, retry, result, guard }, steps: string[] } | null`
-  - `loading = false`: `boolean`
-
-```jsx
-<ConflictCard
-  onRunConflictDemo={handleRunConflictDemo}
-  conflictTrace={conflictTrace}
-  loading={conflictLoading}
-/>
-```
-
-### 5. `RecommendationsPanel.jsx` (Bonus)
-Displays Amazon Bedrock (Nova Lite) safety recommendations with an English / Hindi (`Noto Sans Devanagari`) toggle.
-
-- **Props & Defaults:**
-  - `recommendations = null`: `string[] | { en?: string[], hi?: string[], tips?: string[] } | null`
-  - `language = 'en'`: `'en' | 'hi'`
-  - `onChangeLanguage = () => {}`: `(lang: 'en' | 'hi') => void`
-  - `loading = false`: `boolean`
-
-```jsx
-<RecommendationsPanel
-  recommendations={recommendations}
-  language={language}
-  onChangeLanguage={setLanguage}
-  loading={recLoading}
-/>
-```
-
-### 6. `ComparisonCard.jsx` (Bonus)
-Compares traditional static 8-hour shifts against 2-hour rule-based cold rotations.
-
-- **Props & Defaults:**
-  - `comparison = null`: `{ traditional: { exposed_hours, severe_slots }, optimized: { exposed_hours, severe_slots } } | null`
-
-```jsx
-<ComparisonCard comparison={comparison} />
-```
+A cold wave subtracts 6°C from each baseline temperature. Manual severity changes affect window counts and the comparison without changing the thermometer readings. The Exposure list starts with sample totals and adds two hours to the available replacement with the lowest total, breaking ties by the demo risk score. The comparison uses the sample peak hours and estimates severe slots by splitting them across up to two available guards. These rules are for demonstration only.
