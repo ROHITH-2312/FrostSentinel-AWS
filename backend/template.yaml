@@ -165,6 +165,38 @@ Resources:
             Path: /roster
             Method: GET
 
+  # 7. Call-in Lambda: guard drops out + double-booking lock demo + SNS email
+  CallInFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: callin.lambda_handler
+      Timeout: 29
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GuardsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PostsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ShiftsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ForecastsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt ShiftAlertsTopic.TopicName
+      Events:
+        CallInApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /callin
+            Method: POST
+        ConflictDemoApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /demo/conflict
+            Method: POST
+
 Outputs:
   ApiBaseUrl:
     Description: Your live AWS API URL

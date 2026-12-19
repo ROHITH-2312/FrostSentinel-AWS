@@ -68,6 +68,14 @@ class PlannerTests(unittest.TestCase):
         for gid, mine in assigned.items():
             self.assertLessEqual(p.exposed_hours(assigned, gid), p.MAX_EXPOSED_HOURS)
 
+    def test_alert_message_has_post_temp_limit_and_break(self):
+        shift = {"slot": "02:00-04:00", "guard_name": "Ravi", "post_name": "Main Gate",
+                 "exposure": "exposed", "weather_label": "Severe"}
+        subject, body = p.alert_message(shift, {"feels_like_c": D(4), "max_outdoor_hours": 2}, "Amit")
+        self.assertIn("Main Gate", subject)
+        for text in ("4 C", "Outdoor limit: 2 hours", "Warm-up break at 04:00", "covering for Amit"):
+            self.assertIn(text, body)
+
 
 if __name__ == "__main__":
     unittest.main()

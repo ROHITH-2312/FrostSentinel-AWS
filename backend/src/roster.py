@@ -1,6 +1,7 @@
 """Roster Lambda: POST /seed, POST /roster/generate, GET /roster."""
 import json
 import os
+import threading
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -11,28 +12,49 @@ import planner
 from forecast import build_forecast
 
 IST = timezone(timedelta(hours=5, minutes=30))
-dynamodb = boto3.resource("dynamodb")
+_local = threading.local()   # boto3 resources are not thread-safe, so each thread gets its own
 
 
 def table(env_name):
-    return dynamodb.Table(os.environ[env_name])
+    if not hasattr(_local, "ddb"):
+        _local.ddb = boto3.session.Session().resource("dynamodb")
+    return _local.ddb.Table(os.environ[env_name])
 
 
 def today():
     return datetime.now(IST).strftime("%Y-%m-%d")
 
 
+def _num(x):
+    if isinstance(x, Decimal):
+        return int(x) if x == x.to_integral_value() else float(x)
+    return str(x)
+
+
 def resp(code, body):
     return {
         "statusCode": code,
         "headers": {"Content-Type": "application/json", "Access-Control-Allow-Origin": "*"},
-        "body": json.dumps(body, default=lambda x: float(x) if isinstance(x, Decimal) else str(x)),
+        "body": json.dumps(body, default=_num),
     }
 
 
 def scan_all(t):
     items = t.scan()["Items"]
     return items
+
+
+def load_shifts(roster_date):
+    """Real shifts only (lock items are hidden). Consistent read so we never see stale data."""
+    items = table("SHIFTS_TABLE").query(
+        KeyConditionExpression=Key("roster_date").eq(roster_date), ConsistentRead=True)["Items"]
+    shifts = [s for s in items if not s["shift_id"].startswith("LOCK#")]
+    shifts.sort(key=lambda s: (int(s["slot_index"]), s["post_id"]))
+    return shifts
+
+
+def lock_id(guard_id, slot_index):
+    return f"LOCK#{guard_id}#{int(slot_index)}"
 
 
 def clear_shifts(roster_date):
@@ -103,6 +125,12 @@ def generate(roster_date):
     with s_table.batch_writer() as batch:
         for s in plan:
             batch.put_item(Item={k: v for k, v in s.items() if v is not None})
+            if s["guard_id"]:   # one lock per (guard, slot): this is what blocks double-booking
+                batch.put_item(Item={
+                    "roster_date": roster_date,
+                    "shift_id": lock_id(s["guard_id"], s["slot_index"]),
+                    "guard_id": s["guard_id"], "locked_for": s["shift_id"],
+                })
 
     # Save fairness numbers on each guard
     for g in planner.guard_stats(guards, plan):
@@ -112,9 +140,7 @@ def generate(roster_date):
 
 def get_roster(roster_date):
     forecast = table("FORECASTS_TABLE").get_item(Key={"roster_date": roster_date}).get("Item")
-    shifts = table("SHIFTS_TABLE").query(
-        KeyConditionExpression=Key("roster_date").eq(roster_date))["Items"]
-    shifts.sort(key=lambda s: (int(s["slot_index"]), s["post_id"]))
+    shifts = load_shifts(roster_date)
     covered = sum(1 for s in shifts if s["status"] == "assigned")
     return {
         "roster_date": roster_date,
