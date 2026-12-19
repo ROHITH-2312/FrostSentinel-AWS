@@ -8,7 +8,7 @@ const content = {
       ['Guardhouse supplies', 'Stock insulated gloves, windproof outer layers and warm drinks at the guardhouse.'],
       ['Warm-up breaks', 'In this shift plan, allow a 20-minute indoor break after each window below 6°C.'],
     ],
-    notice: 'Sample AI tips for this demo. Follow your site’s cold-weather policy and supervisor guidance.',
+    notice: 'Rule-based cold-weather guidance for this shift. Follow your site’s cold-weather policy and supervisor instructions.',
   },
   hi: {
     header: 'सर्दियों में सुरक्षा',
@@ -17,7 +17,7 @@ const content = {
       ['चौकी पर ज़रूरी सामान', 'गार्ड रूम में गर्म दस्ताने, हवा से बचाने वाली जैकेट और गर्म पेय रखें।'],
       ['गर्म होने के लिए ब्रेक', 'इस शिफ्ट की योजना में 6°C से कम तापमान वाली हर ड्यूटी के बाद 20 मिनट का ब्रेक अंदर लें।'],
     ],
-    notice: 'ये एआई सुझाव केवल डेमो के लिए हैं। अपने कार्यस्थल की सुरक्षा नीति और सुपरवाइज़र के निर्देशों का पालन करें।',
+    notice: 'ये नियम-आधारित सुरक्षा सुझाव हैं। अपने कार्यस्थल की सुरक्षा नीति और सुपरवाइज़र के निर्देशों का पालन करें।',
   }
 }
 const icons = [Timer, Shirt, Coffee]

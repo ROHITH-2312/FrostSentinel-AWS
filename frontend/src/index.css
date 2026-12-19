@@ -500,3 +500,24 @@ form .hint {margin:22px 0 14px;font-size:.9rem}
   .motion-icon {display:none}
 }
 .paused * {animation:none!important;transition:none!important}
+
+/* Frosted-glass Night Roster grid (matches FrostSentinel surface system) */
+.roster-actions {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.roster-scroll {overflow-x:auto;padding:clamp(18px,2.4svh,30px) 0}
+.roster-table {width:100%;min-width:720px;border-collapse:separate;border-spacing:10px;text-align:left}
+.roster-table th {padding:12px 14px;border-radius:14px;background:#081c3275;border:1px solid var(--line);font-weight:520;font-size:.88rem;color:#e4f1ff}
+.roster-slot-head {display:flex;flex-direction:column;gap:5px}
+.roster-pill {display:inline-flex;align-items:center;gap:6px;font-size:.82rem;color:var(--color)}
+.roster-post {padding:14px;border-radius:14px;background:#081c3266;border:1px solid var(--line);vertical-align:middle;min-width:170px}
+.roster-post strong {font-weight:560;font-size:.98rem}
+.roster-post .muted {display:block;margin-top:4px;font-size:.8rem}
+.roster-cell {padding:14px;border-radius:14px;background:#0a203866;border:1px solid var(--line);vertical-align:top;transition:border-color .25s,background-color .25s}
+.roster-cell.is-replaced {border-color:#83e5c1a6;background:#10393266}
+.roster-cell.is-uncovered {border-color:#ffac98b3;background:#44182266}
+.roster-guard {display:flex;flex-direction:column;gap:10px}
+.roster-guard strong {font-weight:540;font-size:.98rem;display:block}
+.roster-guard .small-button {justify-self:start;min-height:32px;font-size:.8rem;padding:0 12px}
+.replaced-tag {display:inline-block;margin-top:4px;font-size:.74rem;color:#83e5c1;font-weight:560}
+.roster-uncovered {display:inline-flex;align-items:center;gap:8px;color:#ffac98;font-weight:560;font-size:.9rem}
+.aws-toast {margin-bottom:14px;padding:12px 18px;border-radius:14px;border:1px solid #a6dafa55;background:#091f36b8;color:#e7f4ff;font-size:.92rem;backdrop-filter:blur(14px)}
+.aws-toast.is-error {border-color:#ffac9880;color:#ffd3c9}
