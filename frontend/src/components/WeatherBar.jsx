@@ -1,348 +1,109 @@
-import { useState } from 'react';
-import {
-  AlertTriangle,
-  CloudSnow,
-  ShieldCheck,
-  Sparkles,
-  ThermometerSnowflake,
-} from 'lucide-react';
+import { ChevronDown, CircleHelp, RotateCcw, Snowflake, ThermometerSnowflake } from 'lucide-react'
+import { LEVELS, reading, temp, timeRange } from '../shift'
 
-const LABEL_CONFIG = {
-  Normal: {
-    badgeClass:
-      'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
-    cardAccent: 'border-emerald-500/30',
-    Icon: ShieldCheck,
-    rangeHintC: '>12°C',
-    rangeHintF: '>53.6°F',
-  },
-  Cold: {
-    badgeClass:
-      'bg-orange-500/15 text-orange-300 border-orange-500/40',
-    cardAccent: 'border-orange-500/35',
-    Icon: CloudSnow,
-    rangeHintC: '6-12°C',
-    rangeHintF: '42.8-53.6°F',
-  },
-  Severe: {
-    badgeClass:
-      'bg-rose-500/15 text-rose-300 border-rose-500/40',
-    cardAccent: 'border-rose-500/40',
-    Icon: AlertTriangle,
-    rangeHintC: '<6°C',
-    rangeHintF: '<42.8°F',
-  },
-};
-
-const VALID_LABELS = ['Normal', 'Cold', 'Severe'];
-
-export default function WeatherBar({
-  forecastSlots = [],
-  coldWaveOn = false,
-  onToggleColdWave = () => {},
-  onOverrideSlot = () => {},
-}) {
-  const [unit, setUnit] = useState('C');
-  const slots = Array.isArray(forecastSlots) ? forecastSlots : [];
-
-  const formatTemp = (celsius) => {
-    if (typeof celsius !== 'number') return `--°${unit}`;
-    return unit === 'F'
-      ? `${((celsius * 9) / 5 + 32).toFixed(1)}°F`
-      : `${celsius.toFixed(1)}°C`;
-  };
-
-  const coldestSlot = slots.reduce((min, item) => {
-    if (typeof item?.feels_like_c !== 'number') return min;
-    if (!min || item.feels_like_c < min.feels_like_c) return item;
-    return min;
-  }, null);
-
-  const labelCounts = slots.reduce(
-    (acc, item) => {
-      const lbl = VALID_LABELS.includes(item?.label) ? item.label : 'Cold';
-      acc[lbl] += 1;
-      if (item?.overridden) acc.overridden += 1;
-      return acc;
-    },
-    { Normal: 0, Cold: 0, Severe: 0, overridden: 0 }
-  );
-
-  return (
-    <section
-      aria-labelledby="weather-bar-heading"
-      className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-lg shadow-slate-950/50 sm:p-6"
-    >
-      <div className="flex flex-col gap-4 border-b border-slate-800 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-2.5 text-sky-300">
-            <ThermometerSnowflake className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <div>
-            <h2
-              id="weather-bar-heading"
-              className="text-base font-semibold text-slate-100 sm:text-lg"
-            >
-              Overnight Weather Forecast
-            </h2>
-            <p className="mt-0.5 text-[11px] text-slate-400 sm:text-xs">
-              Four-slot night window from 22:00 to 06:00
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-col items-stretch gap-2 sm:items-end">
-          <div
-            className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors ${
-              coldWaveOn
-                ? 'border-rose-500/60 bg-rose-950/60'
-                : 'border-blue-800/70 bg-blue-950/60'
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              {coldWaveOn ? (
-                <AlertTriangle className="h-4 w-4 text-rose-300" aria-hidden="true" />
-              ) : (
-                <Sparkles className="h-4 w-4 text-blue-300" aria-hidden="true" />
-              )}
-              <span
-                id="cold-wave-switch-label"
-                className={`text-sm font-medium ${
-                  coldWaveOn ? 'text-rose-100' : 'text-blue-100'
-                }`}
-              >
-                Cold Advisory
-              </span>
-            </div>
-
-            <div
-              role="group"
-              aria-labelledby="cold-wave-switch-label"
-              className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs"
-            >
-              <button
-                type="button"
-                onClick={() => onToggleColdWave(false)}
-                aria-pressed={!coldWaveOn}
-                className={`cursor-pointer rounded-md px-2.5 py-1 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
-                  !coldWaveOn
-                    ? 'bg-blue-800 text-white'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                Normal
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleColdWave(true)}
-                aria-pressed={Boolean(coldWaveOn)}
-                className={`cursor-pointer rounded-md px-2.5 py-1 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
-                  coldWaveOn
-                    ? 'bg-rose-600 text-white'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                Extreme
-              </button>
-            </div>
-          </div>
-
-          <div
-            role="group"
-            aria-label="Temperature unit"
-            className="inline-flex self-end rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs"
-          >
-            <button
-              type="button"
-              onClick={() => setUnit('C')}
-              aria-pressed={unit === 'C'}
-              className={`cursor-pointer rounded-md px-2.5 py-1 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
-                unit === 'C'
-                  ? 'bg-sky-500 text-slate-950'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              °C
-            </button>
-            <button
-              type="button"
-              onClick={() => setUnit('F')}
-              aria-pressed={unit === 'F'}
-              className={`cursor-pointer rounded-md px-2.5 py-1 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
-                unit === 'F'
-                  ? 'bg-sky-500 text-slate-950'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              °F
-            </button>
-          </div>
+export default function WeatherBar({ slots, unit, setUnit, extreme, onToggle, onOverride, onMore, manual }) {
+  return <section className="glass weather" aria-labelledby="forecast-title">
+    <div className="forecast-top">
+      <div className="inline heading">
+        <h2 id="forecast-title">Overnight forecast</h2>
+        <button className="help" title="Feels-like temperatures and rotation rules" aria-label="View forecast details and rotation rules" onClick={onMore}><CircleHelp size={17}/></button>
+      </div>
+      <div className="weather-actions">
+        <button className="switch" role="switch" aria-checked={extreme} title="Simulate a cold wave. Switching resets severity changes." onClick={onToggle}>
+          Extreme cold<span className="track"><i/></span>
+        </button>
+        <i className="separator"/>
+        <div className="segments" role="group" aria-label="Temperature unit">
+          {['C','F'].map(u => <button key={u} aria-pressed={u === unit} onClick={() => setUnit(u)}>°{u}</button>)}
         </div>
       </div>
-
-      <p className="mt-3 text-xs text-slate-400 sm:text-sm">
-        Weather-aware scheduling optimizes two-hour outdoor duty rotations
-      </p>
-
-      {slots.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-dashed border-slate-700 bg-slate-950/40 p-6 text-center text-sm text-slate-400">
-          No overnight forecast slots available yet. Refresh forecast data to populate the 4 night blocks
-        </div>
-      ) : (
-        <>
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {slots.map((item, idx) => {
-            const slotName = item?.slot || `Slot ${idx + 1}`;
-            const label = VALID_LABELS.includes(item?.label)
-              ? item.label
-              : 'Cold';
-            const config = LABEL_CONFIG[label];
-            const BadgeIcon = config.Icon;
-            const tempText = formatTemp(item?.feels_like_c);
-            const rangeHint =
-              unit === 'F' ? config.rangeHintF : config.rangeHintC;
-            const selectId = `override-slot-${idx}`;
-
-            return (
-              <article
-                key={slotName}
-                className={`flex flex-col justify-between gap-3 rounded-xl border bg-slate-950/70 p-4 transition-colors ${config.cardAccent}`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                      {slotName}
-                    </p>
-                    <p className="mt-1 text-2xl font-bold tracking-tight text-slate-50">
-                      {tempText}
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      Feels-like ({rangeHint})
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col items-end gap-1.5">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${config.badgeClass}`}
-                    >
-                      <BadgeIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{label}</span>
-                    </span>
-
-                    {item?.overridden && (
-                      <span className="rounded-md border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-medium text-sky-300">
-                        Overridden
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3">
-                  <div className="flex items-center gap-1.5">
-                    <label
-                      htmlFor={selectId}
-                      className="text-xs text-slate-400"
-                    >
-                      Override:
-                    </label>
-                    <select
-                      id={selectId}
-                      value=""
-                      onChange={(e) => {
-                        if (!e.target.value) return;
-                        onOverrideSlot(slotName, e.target.value);
-                      }}
-                      aria-label={`Override cold severity for ${slotName}`}
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-medium text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-                    >
-                      <option value="">Select</option>
-                      {VALID_LABELS.filter((option) => option !== label).map(
-                        (option) => (
-                          <option key={option} value={option}>
-                            {option}
-                          </option>
-                        )
-                      )}
-                    </select>
-
-                    <button
-                      type="button"
-                      onClick={() => onOverrideSlot(slotName, 'Default')}
-                      disabled={!item?.overridden}
-                      aria-label={`Reset ${slotName} to default severity`}
-                      className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-medium text-slate-300 transition-colors hover:border-sky-500/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Default
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-
-        <div className="mt-5 grid grid-cols-1 gap-3 border-t border-slate-800 pt-5 md:grid-cols-2">
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Coldest Window
-                </p>
-                <p className="mt-1.5 text-lg font-bold text-sky-300">
-                  {coldestSlot ? formatTemp(coldestSlot.feels_like_c) : `--°${unit}`}
-                </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  {coldestSlot
-                    ? `${coldestSlot.slot} (${coldestSlot.label})`
-                    : 'No temperature data'}
-                </p>
-              </div>
-
-              <div className="text-right">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Manual Overrides
-                </p>
-                <p className="mt-1.5 font-mono text-sm font-semibold text-slate-200">
-                  {labelCounts.overridden} active
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3 text-xs font-semibold">
-              <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
-                Normal: {labelCounts.Normal}
-              </span>
-              <span className="rounded-md border border-orange-500/40 bg-orange-500/15 px-2 py-0.5 text-orange-300">
-                Cold: {labelCounts.Cold}
-              </span>
-              <span className="rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-rose-300">
-                Severe: {labelCounts.Severe}
-              </span>
-            </div>
+    </div>
+    <div className="windows">
+      {slots.map((s, i) => <article className="slot" key={s.slot}>
+        <div className="slot-inner">
+          <div className="when">{timeRange(s.slot)}</div>
+          <div className="reading" aria-label={'Feels like ' + temp(s.feels_like_c, unit)}>
+            <span key={unit + s.feels_like_c}>{reading(s.feels_like_c, unit)}°</span>
+            <i aria-hidden="true" className={'weather-icon ' + s.icon}/>
           </div>
-
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Rotation &amp; Break Policy
-            </p>
-            <ul className="mt-4 space-y-2.5 text-xs text-slate-300">
-              <li>
-                <span className="font-semibold text-emerald-300">Normal:</span>{' '}
-                Standard outdoor post rotation
-              </li>
-              <li>
-                <span className="font-semibold text-orange-300">Cold:</span>{' '}
-                Two-hour outdoor duty cap
-              </li>
-              <li>
-                <span className="font-semibold text-rose-300">Severe:</span>{' '}
-                Two-hour max + indoor warm-up break
-              </li>
-            </ul>
+          <div className="intensity">
+            <label className={'level ' + s.label} title={'Change severity for ' + s.slot}>
+              <i className="dot" /> {s.label} <ChevronDown size={14}/>
+              <select aria-label={'Override cold severity for ' + s.slot} value={s.overridden ? s.label : 'Default'}
+                onChange={e => onOverride(i, e.target.value)}>
+                <option value="Default">Auto · {s.auto}</option>
+                {LEVELS.filter(level => level !== s.auto).map(level => <option key={level}>{level}</option>)}
+              </select>
+            </label>
+            {s.overridden && <button className="reset-one" title="Reset severity" aria-label={'Reset severity for ' + s.slot}
+              onClick={() => onOverride(i,'Default')}><RotateCcw size={14}/><span>Edited</span></button>}
           </div>
         </div>
-        </>
-      )}
-    </section>
-  );
+      </article>)}
+    </div>
+    <div role="status" className="sr-only">{extreme ? 'Extreme cold' : 'Normal conditions'}. {manual} manual overrides. {slots.map(s => s.slot + ' ' + temp(s.feels_like_c, unit) + ' ' + s.label).join(', ')}</div>
+  </section>
+}
+
+const policy = [
+  'Use the standard outdoor rotation.',
+  'Limit each outdoor rotation to two hours.',
+  'Plan an indoor warm-up break after a maximum of two hours outside.',
+]
+
+function TemperaturePlot({ slots, unit }) {
+  const points = slots.map((s,i) => ({ x: 100+200*i, y: 142 - 7.6*s.feels_like_c }))
+  const path = points.map(({x,y},i) => i === 0 ? 'M'+x+' '+y : ' C'+(x-115)+' '+points[i-1].y+' '+(x-85)+' '+y+' '+x+' '+y).join('')
+  return <div className="chart">
+    <svg viewBox="0 0 800 190" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="ice" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#82c6ff" stopOpacity=".37" />
+          <stop offset="1" stopColor="#82c6ff" stopOpacity=".01" />
+        </linearGradient>
+      </defs>
+      <path d={path + ' V190 H100 Z'} fill="url(#ice)" />
+      {points.map(({x,y}) => <path key={x} d={'M'+x+' '+y+' V190'} stroke="#b0d5f780" strokeDasharray="3 6" />)}
+      <path d={path} stroke="#c5e6ff" strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none" />
+    </svg>
+    {points.map(({x,y}, i) => <div key={x} className="chart-mark" style={{ left:x/8+'%', top:y/1.9+'%' }}>{temp(slots[i].feels_like_c,unit)}</div>)}
+    <div className="chart-labels">{slots.map(s => <span key={s.slot}>{s.slot.slice(0,5)}</span>)}</div>
+  </div>
+}
+
+export function ShiftDetails({ slots, unit, manual, reset, onBack }) {
+  const coldest = slots.reduce((a,b) => a.feels_like_c < b.feels_like_c ? a : b)
+  const thresholds = unit === 'C' ? ['Above 12°C', '6–12°C', 'Below 6°C'] : ['Above 53.6°F','42.8–53.6°F','Below 42.8°F']
+  return <>
+    <div className="detail-top">
+      <div>
+        <div className="date"><Snowflake size={17}/>Overnight outlook</div>
+        <h2 id="details-title">Shift details</h2>
+      </div>
+      <button className="ghost" onClick={onBack}>Back to forecast</button>
+    </div>
+    <div className="detail-grid glass">
+      <div>
+        <h3>Feels-like temperature</h3>
+        <p className="muted">Each point marks the start of a two-hour window.</p>
+        <TemperaturePlot slots={slots} unit={unit} />
+        <p className="inline low"><ThermometerSnowflake size={20}/>Coldest window<span>{timeRange(coldest.slot)} · {temp(coldest.feels_like_c,unit)}</span></p>
+      </div>
+      <div>
+        <h3>Rotation policy</h3>
+        <p className="muted">Select a severity in the forecast to adjust the shift plan.</p>
+        <div className="policy">{LEVELS.map((name,i) => {
+          const n = slots.filter(s => s.label === name).length
+          return <div key={name}>
+            <div className={'inline ' + name}><i className="dot"/>{name}<small>{thresholds[i]}</small><span>{n} {n === 1 ? 'window' : 'windows'}</span></div>
+            <p>{policy[i]}</p>
+          </div>
+        })}</div>
+      </div>
+    </div>
+    <div className="notes">
+      <p>Demo rules for the sample roster. Switching the cold setting clears manual changes.</p>
+      {manual ? <button className="text-button" onClick={reset}><RotateCcw size={16}/>Reset {manual} {manual === 1 ? 'override' : 'overrides'}</button> : <span>No manual overrides</span>}
+    </div>
+  </>
 }
