@@ -1,0 +1,206 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: WinterShift - Winter Guard Shift Scheduler (AWS Winter Hack)
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Description: Your email address to receive live SNS shift alerts
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Timeout: 15
+    MemorySize: 256
+    Environment:
+      Variables:
+        GUARDS_TABLE: !Ref GuardsTable
+        POSTS_TABLE: !Ref PostsTable
+        SHIFTS_TABLE: !Ref ShiftsTable
+        FORECASTS_TABLE: !Ref ForecastsTable
+        SNS_TOPIC_ARN: !Ref ShiftAlertsTopic
+
+Resources:
+  # 1. API Gateway (gives our Lambdas web URLs)
+  WinterShiftApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowHeaders: ["Content-Type"]
+        AllowMethods: ["GET", "POST", "PUT", "OPTIONS"]
+
+  # 2. Four Serverless DynamoDB Tables (PAY_PER_REQUEST = $0 when idle)
+  GuardsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: guard_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: guard_id
+          KeyType: HASH
+
+  PostsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: post_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: post_id
+          KeyType: HASH
+
+  ShiftsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: roster_date
+          AttributeType: S
+        - AttributeName: shift_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: roster_date
+          KeyType: HASH
+        - AttributeName: shift_id
+          KeyType: RANGE
+
+  ForecastsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: roster_date
+          AttributeType: S
+      KeySchema:
+        - AttributeName: roster_date
+          KeyType: HASH
+
+  # 3. SNS Email Topic for Guard Alerts
+  ShiftAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: WinterShift Alerts
+
+  ShiftAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref ShiftAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # 4. Starter Health-Check Lambda
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handler.lambda_handler
+      Events:
+        HealthCheck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /health
+            Method: GET
+
+  # 5. Weather Forecast Lambda (EventBridge every 6h + manual API trigger)
+  ForecastFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: forecast.lambda_handler
+      Timeout: 20
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ForecastsTable
+      Events:
+        RefreshForecastApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /forecast/refresh
+            Method: POST
+        ScheduledForecastFetch:
+          Type: Schedule
+          Properties:
+            Schedule: rate(6 hours)
+            Description: Fetches overnight feels-like forecast from Open-Meteo
+
+  # 6. Roster Lambda: seed demo data, generate roster, read roster
+  RosterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: roster.lambda_handler
+      Timeout: 29
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GuardsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PostsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ShiftsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ForecastsTable
+      Events:
+        SeedApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /seed
+            Method: POST
+        GenerateApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /roster/generate
+            Method: POST
+        GetRosterApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /roster
+            Method: GET
+
+  # 7. Call-in Lambda: guard drops out + double-booking lock demo + SNS email
+  CallInFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: callin.lambda_handler
+      Timeout: 29
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GuardsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PostsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ShiftsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ForecastsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt ShiftAlertsTopic.TopicName
+      Events:
+        CallInApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /callin
+            Method: POST
+        ConflictDemoApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /demo/conflict
+            Method: POST
+
+Outputs:
+  ApiBaseUrl:
+    Description: Your live AWS API URL
+    Value: !Sub "https://${WinterShiftApi}.execute-api.${AWS::Region}.amazonaws.com"
+  SnsTopicArn:
+    Description: Your SNS Topic ARN
+    Value: !Ref ShiftAlertsTopic
