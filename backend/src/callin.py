@@ -9,9 +9,11 @@ in the same time slot, even when two requests arrive at the same moment.
 import json
 import os
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import boto3
+from boto3.dynamodb.conditions import Key
 from boto3.dynamodb.types import TypeSerializer
 from botocore.exceptions import ClientError
 
@@ -85,17 +87,31 @@ def assign_with_retry(roster_date, shift, forecast_slots, old_guard_id,
         if guard is None:
             break
         if n == 0 and wait:
-            wait()      # demo only: make both requests fire at the same instant
+            wait()      # demo only: fire both simultaneous attempts together
+        start_ms = int(time.time() * 1000)
         try:
             transact_assign(roster_date, shift, guard, old_guard_id)
-            attempts.append({"guard": guard["name"], "outcome": "LOCK_ACQUIRED"})
+            attempts.append({
+                "guard": guard["name"],
+                "outcome": "LOCK_ACQUIRED",
+                "start_ms": start_ms,
+                "aws_error": None,
+            })
             return {"shift_id": shift["shift_id"], "slot": shift["slot"], "post_name": shift["post_name"],
                     "slot_index": idx, "old_guard": shift.get("guard_name"), "new_guard_id": guard["guard_id"],
                     "new_guard": guard["name"], "status": "assigned", "attempts": attempts}
         except ClientError as err:
-            if err.response["Error"]["Code"] != "TransactionCanceledException":
+            code = err.response["Error"]["Code"]
+            if code != "TransactionCanceledException":
                 raise
-            attempts.append({"guard": guard["name"], "outcome": "ConditionalCheckFailed"})
+            reasons = [r.get("Code") for r in err.response.get("CancellationReasons", []) if r.get("Code") and r.get("Code") != "None"]
+            aws_error = f"{code} ({', '.join(reasons)})" if reasons else f"{code} (ConditionalCheckFailed)"
+            attempts.append({
+                "guard": guard["name"],
+                "outcome": "ConditionalCheckFailed",
+                "start_ms": start_ms,
+                "aws_error": aws_error,
+            })
             tried.add(guard["guard_id"])
 
     # nobody eligible: mark uncovered so the supervisor sees it clearly
@@ -167,8 +183,60 @@ def callin(roster_date, guard_id):
     }
 
 
+def _run_without_lock_scratch(roster_date, posts, contested, slot_label):
+    """Plain DynamoDB put_item race on an isolated DEMO# partition key (deleted in finally).
+
+    Never writes double-bookings into the real roster partition key.
+    """
+    demo_pk = f"DEMO#{roster_date}#{int(time.time() * 1000)}"
+    barrier = threading.Barrier(2)
+
+    def plain_write(attempt_id, post_item):
+        barrier.wait()
+        start_ms = int(time.time() * 1000)
+        table("SHIFTS_TABLE").put_item(Item={
+            "roster_date": demo_pk,
+            "shift_id": f"DEMO#{post_item['post_id']}#{slot_label}",
+            "post_name": post_item["post_name"],
+            "guard_id": contested["guard_id"],
+            "guard_name": contested["name"],
+            "status": "assigned",
+        })
+        return {
+            "attempt_id": attempt_id,
+            "post": post_item["post_name"],
+            "guard": contested["name"],
+            "start_ms": start_ms,
+            "outcome": "written",
+            "aws_error": None,
+        }
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f1 = pool.submit(plain_write, "W1", posts[0])
+            f2 = pool.submit(plain_write, "W2", posts[1])
+            attempts = [f1.result(), f2.result()]
+        written = table("SHIFTS_TABLE").query(
+            KeyConditionExpression=Key("roster_date").eq(demo_pk),
+            ConsistentRead=True,
+        )["Items"]
+        dup_posts = [it["post_name"] for it in written if it.get("guard_id") == contested["guard_id"]]
+        return {
+            "attempts": attempts,
+            "posts_assigned_to_guard": len(dup_posts),
+            "assigned_posts": dup_posts,
+            "double_booked": len(dup_posts) > 1,
+        }
+    finally:
+        # Always remove scratch DEMO# rows so DynamoDB stays completely clean
+        t = table("SHIFTS_TABLE")
+        leftovers = t.query(KeyConditionExpression=Key("roster_date").eq(demo_pk), ConsistentRead=True)["Items"]
+        for it in leftovers:
+            t.delete_item(Key={"roster_date": it["roster_date"], "shift_id": it["shift_id"]})
+
+
 def demo_conflict(roster_date):
-    """Two supervisors' requests both try to give the SAME guard to two different posts at once."""
+    """Two simultaneous threads inside one Lambda attempt to assign the SAME guard to two posts."""
     shifts = load_shifts(roster_date)
     if not shifts:
         generate(roster_date)
@@ -197,6 +265,12 @@ def demo_conflict(roster_date):
     if not contested:
         return 400, {"error": "No free guard to contest."}
 
+    slot_label = forecast_slots[idx]["slot"]
+
+    # 1. Control run: WITHOUT lock (plain writes on isolated DEMO# scratch partition, cleaned up in finally)
+    without_lock = _run_without_lock_scratch(roster_date, freed, contested, slot_label)
+
+    # 2. Protected run: WITH DynamoDB TransactWriteItems lock on real Shifts table
     barrier = threading.Barrier(2)
     with ThreadPoolExecutor(max_workers=2) as pool:
         fa = pool.submit(assign_with_retry, roster_date, freed[0], forecast_slots, None, contested, barrier.wait)
@@ -206,19 +280,58 @@ def demo_conflict(roster_date):
     results.sort(key=lambda r: r["attempts"][0]["outcome"] != "LOCK_ACQUIRED")  # winner first
     winner, loser = results
 
+    # Read back real LOCK# items for this guard + slot from DynamoDB with ConsistentRead
+    expected_lock = lock_id(contested["guard_id"], idx)
+    lock_items = table("SHIFTS_TABLE").query(
+        KeyConditionExpression=Key("roster_date").eq(roster_date) & Key("shift_id").eq(expected_lock),
+        ConsistentRead=True,
+    )["Items"]
+
+    with_lock_attempts = [
+        {
+            "attempt_id": "A1",
+            "post": winner["post_name"],
+            "guard": contested["name"],
+            "start_ms": winner["attempts"][0].get("start_ms"),
+            "outcome": "acquired",
+            "aws_error": None,
+            "final_guard": winner["new_guard"],
+        },
+        {
+            "attempt_id": "A2",
+            "post": loser["post_name"],
+            "guard": contested["name"],
+            "start_ms": loser["attempts"][0].get("start_ms"),
+            "outcome": "blocked" if loser["attempts"][0]["outcome"] != "LOCK_ACQUIRED" else "acquired",
+            "aws_error": loser["attempts"][0].get("aws_error"),
+            "final_guard": loser["new_guard"],
+        },
+    ]
+
     def describe(r):
         return {"post": r["post_name"], "contested_guard": contested["name"],
                 "first_attempt": r["attempts"][0]["outcome"],
                 "final_guard": r["new_guard"], "attempts": r["attempts"], "status": r["status"]}
 
     refresh_stats(roster_date)
-    summary = (f"{contested['name']} was claimed for two posts at the same instant. "
-               f"DynamoDB let one succeed and blocked the other, which safely got "
-               f"{loser['new_guard'] or 'nobody'}.")
-    log_event(roster_date, "conflict", f"Conflict lock ({forecast_slots[idx]['slot']}): {summary}")
+    summary = (f"{contested['name']} had two simultaneous attempts in {slot_label}. "
+               f"DynamoDB lock let {winner['post_name']} succeed and blocked {loser['post_name']}, "
+               f"which safely assigned {loser['new_guard'] or 'nobody'}.")
+    log_event(roster_date, "conflict", f"Conflict lock ({slot_label}): {summary}")
     return 200, {
-        "slot": forecast_slots[idx]["slot"], "contested_guard": contested["name"],
-        "request_a": describe(winner), "request_b": describe(loser),
+        "slot": slot_label,
+        "contested_guard": contested["name"],
+        "contested_guard_id": contested["guard_id"],
+        "concurrency_model": "two_threads_one_lambda",
+        "without_lock": without_lock,
+        "with_lock": {
+            "attempts": with_lock_attempts,
+            "lock_key": expected_lock,
+            "lock_count": len(lock_items),
+            "locked_for": lock_items[0].get("locked_for") if lock_items else None,
+        },
+        "request_a": describe(winner),
+        "request_b": describe(loser),
         "summary": summary,
         "roster": get_roster(roster_date),
     }

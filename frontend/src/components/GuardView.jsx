@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Building2, CheckCircle2, Clock3, Mail, Signal, Snowflake, ThermometerSnowflake, UserRoundMinus, Wifi } from 'lucide-react'
-import { temp, timeRange } from '../shift'
+import { timeRange } from '../shift'
 
 const COPY = {
   en: {
@@ -33,7 +33,6 @@ export default function GuardView({
   guards = [],
   shifts = [],
   slots = [],
-  unit = 'C',
   language = 'en',
   onChangeLanguage,
   onReportAbsent,
@@ -95,21 +94,21 @@ export default function GuardView({
         </div>
       </div>
 
-      {/* Mobile Phone Frame */}
+      {/* Scaled-up Mobile Phone Frame (~10% larger for 1080p video readability) */}
       <div className="phone-frame">
         <div className="phone-notch" aria-hidden="true" />
         <div className="phone-statusbar font-mono" aria-hidden="true">
           <span>23:05</span>
           <span className="inline" style={{ gap: '6px' }}>
-            <Signal size={12} />
-            <Wifi size={12} />
+            <Signal size={13} />
+            <Wifi size={13} />
             <span>84%</span>
           </span>
         </div>
 
         <div className="phone-screen">
           <div className="phone-appbar">
-            <span className="inline"><Snowflake size={15} /><strong>{c.brand}</strong></span>
+            <span className="inline"><Snowflake size={16} /><strong>{c.brand}</strong></span>
             {guard && (
               <span className={'guard-badge ' + (guard.available ? 'is-on' : 'is-off')}>
                 {guard.available ? c.onDuty : c.offDuty}
@@ -124,11 +123,11 @@ export default function GuardView({
           {result && (
             <div className="guard-confirm" role="status">
               <div className="inline">
-                <CheckCircle2 size={16} />
+                <CheckCircle2 size={17} />
                 <strong>{result.slots_changed} slot(s) covered ({result.slots_untouched} untouched)</strong>
               </div>
-              <p className="muted" style={{ marginTop: '5px', fontSize: '.8rem' }}>
-                <Mail size={13} style={{ display: 'inline', marginRight: '5px' }} />
+              <p className="muted" style={{ marginTop: '5px', fontSize: '.86rem' }}>
+                <Mail size={14} style={{ display: 'inline', marginRight: '5px' }} />
                 {result.replacement
                   ? `${result.replacement} notified via AWS SNS (${result.emails_sent} sent).`
                   : 'Supervisor alerted via AWS SNS.'}
@@ -150,7 +149,7 @@ export default function GuardView({
                   <article key={s.shift_id} className={'guard-shift-item ' + s.weather_label}>
                     <div className="guard-shift-top">
                       <div className="inline">
-                        {exposed ? <Snowflake size={16} /> : <Building2 size={16} />}
+                        {exposed ? <Snowflake size={17} /> : <Building2 size={17} />}
                         <h3>{s.post_name}</h3>
                       </div>
                       <span className="roster-pill">
@@ -160,12 +159,12 @@ export default function GuardView({
                     </div>
                     <dl className="guard-shift-meta">
                       <div>
-                        <dt><Clock3 size={12} /> Window</dt>
+                        <dt><Clock3 size={13} /> Window</dt>
                         <dd className="font-mono">{timeRange(s.slot.replace('-', '–'))}</dd>
                       </div>
                       <div>
-                        <dt><ThermometerSnowflake size={12} /> Feels like</dt>
-                        <dd className="font-mono">{temp(s.feels_like_c, unit)}</dd>
+                        <dt><ThermometerSnowflake size={13} /> Feels like</dt>
+                        <dd className="font-mono">{Number(s.feels_like_c).toFixed(1)}°C</dd>
                       </div>
                       <div>
                         <dt>{c.outdoorCap}</dt>
@@ -189,7 +188,7 @@ export default function GuardView({
               onClick={handleAbsent}
               disabled={submitting}
             >
-              <UserRoundMinus size={17} />
+              <UserRoundMinus size={18} />
               <span>{submitting ? c.submitting : c.cantMakeIt}</span>
             </button>
           )}
