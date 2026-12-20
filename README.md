@@ -3,7 +3,7 @@
 A cold-aware night shift planner for security guards (housing societies and campuses, 8–20 guards), built on AWS serverless services for the AWS Winter Hack.
 
 **Live App (AWS Amplify):** https://frostsentinel-aws.amplify.app  
-**Live API (AWS API Gateway, `ap-southeast-2`):** https://111hig59j3.execute-api.ap-southeast-2.amazonaws.com
+**Live API Health Check (AWS API Gateway, `ap-southeast-2`):** https://111hig59j3.execute-api.ap-southeast-2.amazonaws.com/health
 
 ---
 
@@ -36,11 +36,11 @@ flowchart LR
 | AWS Service | Role in FrostSentinel |
 |---|---|
 | **AWS Amplify** | Hosts the React + Vite frontend over HTTPS with auto-deploy from `main`. |
-| **Amazon API Gateway (HTTP API)** | Exposes `/health`, `/seed`, `/forecast/refresh`, `/roster/generate`, `/roster`, `/callin`, `/demo/conflict`. |
+| **Amazon API Gateway (HTTP API)** | Exposes `/health`, `/seed`, `/forecast/refresh`, `/roster/generate`, `/roster`, `/callin`, `/guard/available`, `/shift/assign`, `/demo/conflict`. |
 | **AWS Lambda (Python 3.13)** | 4 functions via SAM (`template.yaml`): `HealthFunction`, `ForecastFunction`, `RosterFunction`, `CallInFunction`. |
 | **Amazon DynamoDB (`PAY_PER_REQUEST`)** | 4 tables (`Guards`, `Posts`, `Forecasts`, `Shifts`). `Shifts` also stores `LOCK#<guard_id>#<slot_index>` items for atomic double-booking prevention and `LOG#<timestamp>` items for the live activity feed. |
 | **Amazon EventBridge** | Runs `ForecastFunction` every 6 hours to fetch overnight feels-like temperatures from Open-Meteo. |
-| **Amazon SNS** | Sends replacement shift assignment emails (post, time, feels-like °C, outdoor cap, warm-up break). |
+| **Amazon SNS** | Sends replacement/assignment emails (post, time, feels-like °C, outdoor cap, direct `#guard/{id}` card link) and uncovered-slot relief alerts. |
 
 ---
 
@@ -56,7 +56,7 @@ If two simultaneous attempts (tested via two threads behind a `threading.Barrier
 
 ## Planning Assumptions & Known Limits (Honest Scope)
 
-- **Rule-based planning, no ML:** Forecast comes from Open-Meteo (`apparent_temperature`); scheduling is a deterministic greedy algorithm (`backend/src/planner.py`, 8 unit tests).
+- **Rule-based planning, no ML:** Forecast comes from Open-Meteo (`apparent_temperature`); scheduling is a deterministic greedy algorithm (`backend/src/planner.py`, 9 unit tests).
 - **Configurable thresholds, not medical advice:** `Normal (>12°C → 4h outdoor cap)`, `Cold (6–12°C → 2h cap)`, and `Severe (<6°C → 2h cap)` are configurable planning assumptions.
 - **Notification channel:** AWS SNS email is used for the hackathon demo (India SMS requires DLT registration; WhatsApp Business requires approval). In a real housing society pilot, supervisors would forward guard links via WhatsApp.
 - **Authentication:** Open prototype for hackathon judging (including direct guard duty card links like `#guard/G1` without login); Amazon Cognito supervisor auth and signed per-guard tokens are the next step for production.
