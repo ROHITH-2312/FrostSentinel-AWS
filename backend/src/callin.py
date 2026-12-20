@@ -17,7 +17,7 @@ from botocore.exceptions import ClientError
 
 import planner
 from roster import (generate, get_roster, load_forecast, load_shifts, lock_id,
-                    resp, sorted_guards, table, today)
+                    log_event, resp, sorted_guards, table, today)
 
 client = boto3.client("dynamodb")
 sns = boto3.client("sns")
@@ -152,6 +152,12 @@ def callin(roster_date, guard_id):
     results = [assign_with_retry(roster_date, s, forecast_slots, guard_id) for s in affected]
     refresh_stats(roster_date)
     emails = notify(results, forecast_slots, sick["name"])
+    repls = ", ".join(f"{r['new_guard']} ({r['post_name']})" for r in results if r["status"] == "assigned") or "no eligible replacement"
+    log_event(
+        roster_date,
+        "callin",
+        f"{sick['name']} marked absent -> {len(results)} slot(s) re-planned, {len(shifts) - len(results)} untouched -> {repls} ({emails} SNS email sent).",
+    )
 
     return 200, {
         "guard_id": guard_id, "guard_name": sick["name"],
@@ -206,12 +212,14 @@ def demo_conflict(roster_date):
                 "final_guard": r["new_guard"], "attempts": r["attempts"], "status": r["status"]}
 
     refresh_stats(roster_date)
+    summary = (f"{contested['name']} was claimed for two posts at the same instant. "
+               f"DynamoDB let one succeed and blocked the other, which safely got "
+               f"{loser['new_guard'] or 'nobody'}.")
+    log_event(roster_date, "conflict", f"Conflict lock ({forecast_slots[idx]['slot']}): {summary}")
     return 200, {
         "slot": forecast_slots[idx]["slot"], "contested_guard": contested["name"],
         "request_a": describe(winner), "request_b": describe(loser),
-        "summary": (f"{contested['name']} was claimed for two posts at the same instant. "
-                    f"DynamoDB let one succeed and blocked the other, which safely got "
-                    f"{loser['new_guard'] or 'nobody'}."),
+        "summary": summary,
         "roster": get_roster(roster_date),
     }
 

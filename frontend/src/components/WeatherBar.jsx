@@ -1,16 +1,18 @@
 import { ChevronDown, CircleHelp, RotateCcw, Snowflake, ThermometerSnowflake } from 'lucide-react'
 import { LEVELS, reading, temp, timeRange } from '../shift'
 
-export default function WeatherBar({ slots, unit, setUnit, extreme, onToggle, onOverride, onMore, manual }) {
-  return <section className="glass weather" aria-labelledby="forecast-title">
+export default function WeatherBar({ slots, unit, setUnit, extreme, onToggle, onOverride, manual }) {
+  return <section className="glass weather compact-weather" aria-labelledby="forecast-title">
     <div className="forecast-top">
-      <div className="inline heading">
+      <div className="inline heading" style={{ flexWrap: 'wrap' }}>
         <h2 id="forecast-title">Overnight forecast</h2>
-        <button className="help" title="Feels-like temperatures and rotation rules" aria-label="View forecast details and rotation rules" onClick={onMore}><CircleHelp size={17}/></button>
+        <span className={'source-pill font-mono ' + (extreme ? 'is-sim' : 'is-live')}>
+          {extreme ? 'SIMULATED COLD WAVE' : 'LIVE OPEN-METEO'}
+        </span>
       </div>
       <div className="weather-actions">
-        <button className="switch" role="switch" aria-checked={extreme} title="Simulate a cold wave. Switching resets severity changes." onClick={onToggle}>
-          Extreme cold<span className="track"><i/></span>
+        <button className="switch" role="switch" aria-checked={extreme} title="Write a simulated severe cold forecast to DynamoDB and re-run the real Lambda planner." onClick={onToggle}>
+          Simulate cold wave<span className="track"><i/></span>
         </button>
         <i className="separator"/>
         <div className="segments" role="group" aria-label="Temperature unit">
@@ -21,14 +23,14 @@ export default function WeatherBar({ slots, unit, setUnit, extreme, onToggle, on
     <div className="windows">
       {slots.map((s, i) => <article className="slot" key={s.slot}>
         <div className="slot-inner">
-          <div className="when">{timeRange(s.slot)}</div>
+          <div className="when font-mono">{timeRange(s.slot)}</div>
           <div className="reading" aria-label={'Feels like ' + temp(s.feels_like_c, unit)}>
             <span key={unit + s.feels_like_c}>{reading(s.feels_like_c, unit)}°</span>
             <i aria-hidden="true" className={'weather-icon ' + s.icon}/>
           </div>
           <div className="intensity">
             <label className={'level ' + s.label} title={'Change severity for ' + s.slot}>
-              <i className="dot" /> {s.label} <ChevronDown size={14}/>
+              <i className="dot" /> {s.label} · {s.max_outdoor_hours ?? 2}h cap <ChevronDown size={14}/>
               <select aria-label={'Override cold severity for ' + s.slot} value={s.overridden ? s.label : 'Default'}
                 onChange={e => onOverride(i, e.target.value)}>
                 <option value="Default">Auto · {s.auto}</option>
@@ -41,7 +43,10 @@ export default function WeatherBar({ slots, unit, setUnit, extreme, onToggle, on
         </div>
       </article>)}
     </div>
-    <div role="status" className="sr-only">{extreme ? 'Extreme cold' : 'Normal conditions'}. {manual} manual overrides. {slots.map(s => s.slot + ' ' + temp(s.feels_like_c, unit) + ' ' + s.label).join(', ')}</div>
+    <p className="weather-rule-strip">
+      Configurable planning assumptions: <strong>Normal (&gt;12°C)</strong> 4h outdoor cap · <strong>Cold (6–12°C)</strong> &amp; <strong>Severe (&lt;6°C)</strong> 2h continuous cap.
+    </p>
+    <div role="status" className="sr-only">{extreme ? 'Simulated cold wave' : 'Live Open-Meteo conditions'}. {manual} manual overrides. {slots.map(s => s.slot + ' ' + temp(s.feels_like_c, unit) + ' ' + s.label).join(', ')}</div>
   </section>
 }
 

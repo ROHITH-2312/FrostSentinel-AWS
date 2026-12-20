@@ -90,5 +90,6 @@ export function normalizeRoster(raw, activeOverrides = {}) {
     guards,
     shifts,
     coverage: raw?.coverage || { covered: 0, total: shifts.length },
+    events: raw?.events || [],
   }
 }

@@ -103,6 +103,26 @@ def build_forecast(night_date, simulate_cold_wave=False, overrides=None):
         "slots": slots,
     }
     dynamodb.Table(os.environ["FORECASTS_TABLE"]).put_item(Item=item)
+    if os.environ.get("SHIFTS_TABLE"):
+        try:
+            now = datetime.now(IST)
+            severe_n = sum(1 for sl in slots if sl["label"] == "Severe")
+            summary = (
+                f"Extreme cold wave simulated ({severe_n} Severe window(s), 2h outdoor cap)."
+                if simulate_cold_wave
+                else f"Live Open-Meteo Delhi NCR forecast saved ({severe_n} Severe window(s))."
+            )
+            if overrides:
+                summary += f" Manual overrides: {len(overrides)}."
+            dynamodb.Table(os.environ["SHIFTS_TABLE"]).put_item(Item={
+                "roster_date": night_date,
+                "shift_id": f"LOG#{now.isoformat(timespec='milliseconds')}",
+                "kind": "forecast",
+                "time": now.strftime("%H:%M:%S"),
+                "summary": summary,
+            })
+        except Exception as err:
+            print(f"Activity log write skipped: {err}")
     return item
 
 

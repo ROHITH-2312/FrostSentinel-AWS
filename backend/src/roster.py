@@ -45,23 +45,46 @@ def scan_all(t):
 
 
 def load_shifts(roster_date):
-    """Real shifts only (lock items are hidden). Consistent read so we never see stale data."""
+    """Real shifts only (lock and log items are hidden). Consistent read so we never see stale data."""
     items = table("SHIFTS_TABLE").query(
         KeyConditionExpression=Key("roster_date").eq(roster_date), ConsistentRead=True)["Items"]
-    shifts = [s for s in items if not s["shift_id"].startswith("LOCK#")]
+    shifts = [s for s in items if not s["shift_id"].startswith(("LOCK#", "LOG#"))]
     shifts.sort(key=lambda s: (int(s["slot_index"]), s["post_id"]))
     return shifts
+
+
+def log_event(roster_date, kind, summary):
+    """Persist a real audit event into ShiftsTable (LOG#<timestamp>) so the UI feed is 100% real."""
+    now = datetime.now(IST)
+    ts = now.isoformat(timespec="milliseconds")
+    table("SHIFTS_TABLE").put_item(Item={
+        "roster_date": roster_date,
+        "shift_id": f"LOG#{ts}",
+        "kind": kind,
+        "time": now.strftime("%H:%M:%S"),
+        "summary": summary,
+    })
+
+
+def load_events(roster_date, limit=20):
+    items = table("SHIFTS_TABLE").query(
+        KeyConditionExpression=Key("roster_date").eq(roster_date) & Key("shift_id").begins_with("LOG#"),
+        ScanIndexForward=False, Limit=limit, ConsistentRead=True)["Items"]
+    return [{"id": e["shift_id"], "kind": e.get("kind", "info"),
+             "time": e.get("time", ""), "summary": e.get("summary", "")} for e in items]
 
 
 def lock_id(guard_id, slot_index):
     return f"LOCK#{guard_id}#{int(slot_index)}"
 
 
-def clear_shifts(roster_date):
+def clear_shifts(roster_date, keep_logs=False):
     t = table("SHIFTS_TABLE")
     items = t.query(KeyConditionExpression=Key("roster_date").eq(roster_date))["Items"]
     with t.batch_writer() as batch:
         for it in items:
+            if keep_logs and it["shift_id"].startswith("LOG#"):
+                continue
             batch.delete_item(Key={"roster_date": it["roster_date"], "shift_id": it["shift_id"]})
 
 
@@ -90,7 +113,8 @@ def seed():
         })
     for p in DEMO_POSTS:
         p_table.put_item(Item=p)
-    clear_shifts(today())
+    clear_shifts(today(), keep_logs=False)
+    log_event(today(), "seed", f"Demo reset: {len(DEMO_GUARDS)} guards and {len(DEMO_POSTS)} posts seeded in DynamoDB.")
     return {"message": "Demo data reset", "guards": len(DEMO_GUARDS), "posts": len(DEMO_POSTS)}
 
 
@@ -120,7 +144,7 @@ def generate(roster_date):
     # Everyone starts the night fresh and available
     plan = planner.generate_plan(roster_date, guards, posts, slots)
 
-    clear_shifts(roster_date)
+    clear_shifts(roster_date, keep_logs=True)
     s_table = table("SHIFTS_TABLE")
     with s_table.batch_writer() as batch:
         for s in plan:
@@ -135,6 +159,9 @@ def generate(roster_date):
     # Save fairness numbers on each guard
     for g in planner.guard_stats(guards, plan):
         table("GUARDS_TABLE").put_item(Item=g)
+    covered = sum(1 for s in plan if s["status"] == "assigned")
+    severe = sum(1 for sl in slots if sl["label"] == "Severe")
+    log_event(roster_date, "roster", f"Roster generated: {covered}/{len(plan)} slots covered ({severe} Severe window(s)).")
     return True
 
 
@@ -150,6 +177,7 @@ def get_roster(roster_date):
         "guards": sorted_guards(),
         "shifts": shifts,
         "coverage": {"covered": covered, "total": len(shifts)},
+        "events": load_events(roster_date),
         "rules": planner.RULES,
     }
 

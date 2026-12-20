@@ -116,6 +116,8 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ForecastsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ShiftsTable
       Events:
         RefreshForecastApi:
           Type: HttpApi
