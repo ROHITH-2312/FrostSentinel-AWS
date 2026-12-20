@@ -59,7 +59,7 @@ If two simultaneous attempts (tested via two threads behind a `threading.Barrier
 - **Rule-based planning, no ML:** Forecast comes from Open-Meteo (`apparent_temperature`); scheduling is a deterministic greedy algorithm (`backend/src/planner.py`, 8 unit tests).
 - **Configurable thresholds, not medical advice:** `Normal (>12°C → 4h outdoor cap)`, `Cold (6–12°C → 2h cap)`, and `Severe (<6°C → 2h cap)` are configurable planning assumptions.
 - **Notification channel:** AWS SNS email is used for the hackathon demo (India SMS requires DLT registration; WhatsApp Business requires approval). In a real housing society pilot, supervisors would forward guard links via WhatsApp.
-- **Authentication:** Open 1-click demo prototype for judging; Amazon Cognito supervisor auth and signed per-guard tokens are the next step for production.
+- **Authentication:** Open prototype for hackathon judging (including direct guard duty card links like `#guard/G1` without login); Amazon Cognito supervisor auth and signed per-guard tokens are the next step for production.
 - **Greedy planner without backtracking:** If all rested guards hit exposure caps, a slot is explicitly flagged `Uncovered` rather than silently breaking exposure limits.
 
 ---

@@ -8,15 +8,27 @@ import RosterPanel from './components/RosterPanel'
 import GuardView from './components/GuardView'
 import DemoToolsDrawer from './components/DemoToolsDrawer'
 import CallInModal from './components/CallInModal'
+import ManualAssignModal from './components/ManualAssignModal'
 
 const pages = {
   tonight: ['Tonight', 'Night Shift'],
   roster: ['Roster', 'Night Roster'],
   guard: ['Guard view', 'Guard view'],
 }
-const getPage = () => Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'tonight'
 
-function Header({page, onNavigate, onCall}) {
+function parseRoute() {
+  const raw = location.hash.slice(1).replace(/^\/+/, '')
+  if (raw.startsWith('guard/')) {
+    const id = decodeURIComponent(raw.slice('guard/'.length)).trim()
+    return { page: 'guard', lockedGuardId: id || null }
+  }
+  if (Object.hasOwn(pages, raw)) {
+    return { page: raw, lockedGuardId: null }
+  }
+  return { page: 'tonight', lockedGuardId: null }
+}
+
+function Header({page, lockedGuardId, onNavigate, onCall, onOpenDemoTools}) {
   const [expanded, setExpanded] = useState(false)
   const [scrolled, setScrolled] = useState(window.scrollY > 16)
   const menu = useRef(null)
@@ -36,18 +48,17 @@ function Header({page, onNavigate, onCall}) {
     setExpanded(false)
     onNavigate(key)
   }
-  const isHome = page === 'tonight'
   const showAbsence = page !== 'guard'
+  const showTools = !lockedGuardId
   const headerClass =
     'topbar' +
-    (!isHome ? ' is-solid' : '') +
     (scrolled || expanded ? ' opaque' : '') +
     (expanded ? ' open' : '')
 
   return <header className={headerClass}>
     <div className="wrap nav-wrap">
       <a className="brand" href="#tonight" onClick={e => go(e, 'tonight')} aria-label="FrostSentinel home">
-        <img src={import.meta.env.BASE_URL + 'favicon.svg'} width="40" height="40" alt=""/>
+        <img src={import.meta.env.BASE_URL + 'favicon.svg'} width="44" height="44" alt=""/>
         <span>FrostSentinel</span>
       </a>
       {expanded && <div className="menu-backdrop" onClick={() => setExpanded(false)} />}
@@ -57,6 +68,18 @@ function Header({page, onNavigate, onCall}) {
       </nav>
       <div className="header-actions">
         <button
+          type="button"
+          className={'icon-btn' + (showTools ? '' : ' is-hidden-slot')}
+          aria-label="Demo tools"
+          title="Demo tools"
+          tabIndex={showTools ? 0 : -1}
+          aria-hidden={!showTools}
+          onClick={() => { setExpanded(false); onOpenDemoTools() }}
+        >
+          <Wrench size={18} />
+        </button>
+        <button
+          type="button"
           className={'primary absence' + (showAbsence ? '' : ' is-hidden-slot')}
           tabIndex={showAbsence ? 0 : -1}
           aria-hidden={!showAbsence}
@@ -86,10 +109,11 @@ function diffChangedShifts(prevShifts, nextShifts) {
 }
 
 export default function App() {
-  const [page, setPage] = useState(getPage)
+  const [route, setRoute] = useState(parseRoute)
   const [roster, setRoster] = useState(null)
   const [overrides, setOverrides] = useState({})
   const [modal, setModal] = useState(null)
+  const [assignShift, setAssignShift] = useState(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [highlighted, setHighlighted] = useState([])
   const [highlightType, setHighlightType] = useState(null) // 'callin' | 'weather' | null
@@ -100,8 +124,9 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState('')
   const [rosterToast, setRosterToast] = useState('')
   const toastTimer = useRef(null)
-  const weatherHighlightTimer = useRef(null)
+  const highlightTimer = useRef(null)
 
+  const { page, lockedGuardId } = route
   const home = page === 'tonight'
   const title = pages[page][1]
   const extreme = Boolean(roster?.cold_wave_simulated)
@@ -126,12 +151,11 @@ export default function App() {
     toastTimer.current = setTimeout(() => setRosterToast(''), 6000)
   }
 
-  function applyWeatherHighlights(changedIds, severeCount) {
-    if (weatherHighlightTimer.current) clearTimeout(weatherHighlightTimer.current)
-    setHighlighted(changedIds)
-    setHighlightType('weather')
-    showRosterToast(`${severeCount} Severe window(s) → ${changedIds.length} slot(s) changed`)
-    weatherHighlightTimer.current = setTimeout(() => {
+  function setTimedHighlights(ids, type) {
+    if (highlightTimer.current) clearTimeout(highlightTimer.current)
+    setHighlighted(ids)
+    setHighlightType(type)
+    highlightTimer.current = setTimeout(() => {
       setHighlighted([])
       setHighlightType(null)
     }, 8000)
@@ -139,7 +163,7 @@ export default function App() {
 
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current)
-    if (weatherHighlightTimer.current) clearTimeout(weatherHighlightTimer.current)
+    if (highlightTimer.current) clearTimeout(highlightTimer.current)
   }, [])
 
   useEffect(() => {
@@ -168,12 +192,13 @@ export default function App() {
 
   useEffect(() => {
     function changed() {
-      setPage(getPage())
+      setRoute(parseRoute())
       setErrorMsg('')
       setRosterToast('')
       setDrawerOpen(false)
       window.scrollTo(0, 0)
       setModal(null)
+      setAssignShift(null)
     }
     window.addEventListener('hashchange', changed)
     return () => window.removeEventListener('hashchange', changed)
@@ -184,16 +209,15 @@ export default function App() {
     setErrorMsg('')
     setRosterToast('')
     setDrawerOpen(false)
-    if (getPage() !== key) {
+    if (location.hash !== '#' + key) {
       try { window.history.pushState(null, '', '#' + key) }
       catch { window.location.hash = key }
     }
-    setPage(key)
+    setRoute({ page: key, lockedGuardId: null })
     window.scrollTo({top:0, behavior:'instant'})
   }
 
-  async function toggleColdWave() {
-    const nextExtreme = !extreme
+  async function setColdWave(nextExtreme) {
     const prevShifts = shifts
     setBusy(true)
     setErrorMsg('')
@@ -205,7 +229,12 @@ export default function App() {
       setRoster(normalized)
       const changedIds = diffChangedShifts(prevShifts, normalized.shifts)
       const severeCount = normalized.slots.filter(s => s.label === 'Severe').length
-      applyWeatherHighlights(changedIds, severeCount)
+      setTimedHighlights(changedIds, 'weather')
+      showRosterToast(
+        nextExtreme
+          ? `Cold wave on -> ${severeCount} Severe windows, ${changedIds.length} slots changed`
+          : `Cold wave off -> roster re-planned, ${changedIds.length} slots changed`
+      )
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -231,7 +260,8 @@ export default function App() {
       setRoster(normalized)
       const changedIds = diffChangedShifts(prevShifts, normalized.shifts)
       const severeCount = normalized.slots.filter(s => s.label === 'Severe').length
-      applyWeatherHighlights(changedIds, severeCount)
+      setTimedHighlights(changedIds, 'weather')
+      showRosterToast(`${severeCount} Severe windows -> ${changedIds.length} slots changed`)
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -249,7 +279,8 @@ export default function App() {
       setRoster(normalized)
       const changedIds = diffChangedShifts(prevShifts, normalized.shifts)
       const severeCount = normalized.slots.filter(s => s.label === 'Severe').length
-      applyWeatherHighlights(changedIds, severeCount)
+      setTimedHighlights(changedIds, 'weather')
+      showRosterToast(`${severeCount} Severe windows -> ${changedIds.length} slots changed`)
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -259,15 +290,13 @@ export default function App() {
 
   async function handleCall(id) {
     setErrorMsg('')
-    if (weatherHighlightTimer.current) clearTimeout(weatherHighlightTimer.current)
     const data = await api.reportCallIn(id)
     const updated = normalizeRoster(data.roster, overrides)
     setRoster(updated)
     setConflict(null)
 
     const changes = data.changes || []
-    setHighlighted(changes.map(c => c.shift_id))
-    setHighlightType('callin')
+    setTimedHighlights(changes.map(c => c.shift_id), 'callin')
 
     const realFeedLine = updated.events.find(e => e.kind === 'callin')?.summary
     if (page === 'roster' && realFeedLine) {
@@ -276,17 +305,63 @@ export default function App() {
 
     const primary = changes.find(c => c.status === 'assigned') || changes[0]
     const winSlot = (primary && updated.slots.find(s => s.raw_slot === primary.slot)) || updated.slots[0]
-    const end = (winSlot?.slot || '02:00–04:00').split('–')[1] || '04:00'
+    const primaryShift = primary && updated.shifts.find(s => s.shift_id === primary.shift_id)
     return {
       guards: updated.guards,
       absent: data.guard_name,
       replacement: primary?.new_guard || null,
+      replacement_id: primary?.new_guard_id || null,
       post: primary?.post_name || 'Assigned post',
+      exposure: primaryShift?.exposure || 'exposed',
       window: winSlot,
-      warmup: `${end}–${end.slice(0, 2)}:20`,
       slots_changed: data.slots_changed,
       slots_untouched: data.slots_untouched,
       emails_sent: data.emails_sent,
+      uncovered_alert_sent: Boolean(data.uncovered_alert_sent),
+    }
+  }
+
+  async function handleMarkAvailable(id) {
+    setErrorMsg('')
+    const data = await api.markAvailable(id)
+    const updated = normalizeRoster(data.roster, overrides)
+    setRoster(updated)
+    setConflict(null)
+
+    const changes = data.changes || []
+    if (changes.length > 0) {
+      setTimedHighlights(changes.map(c => c.shift_id), 'weather')
+    }
+
+    const filled = Number(data.slots_filled ?? 0)
+    const availToast = filled > 0
+      ? `${data.guard_name} is back on duty. ${filled} uncovered ${filled === 1 ? 'slot' : 'slots'} filled`
+      : `${data.guard_name} is back on duty. 0 uncovered slots to fill`
+    if (page === 'roster') {
+      showRosterToast(availToast)
+    }
+
+    return {
+      mode: 'available',
+      guard_name: data.guard_name,
+      slots_filled: data.slots_filled ?? 0,
+      slots_untouched: data.slots_untouched ?? 0,
+      uncovered_remaining: data.uncovered_remaining ?? 0,
+      changes,
+      emails_sent: data.emails_sent ?? 0,
+    }
+  }
+
+  async function handleManualAssign(shiftId, guardId) {
+    setErrorMsg('')
+    const data = await api.manualAssign(shiftId, guardId)
+    const updated = normalizeRoster(data.roster, overrides)
+    setRoster(updated)
+    setConflict(null)
+    setTimedHighlights([shiftId], 'weather')
+    const realFeedLine = updated.events.find(e => e.kind === 'manual')?.summary
+    if (page === 'roster' && realFeedLine) {
+      showRosterToast(realFeedLine)
     }
   }
 
@@ -311,7 +386,7 @@ export default function App() {
     setHighlighted([])
     setHighlightType(null)
     setRosterToast('')
-    if (weatherHighlightTimer.current) clearTimeout(weatherHighlightTimer.current)
+    if (highlightTimer.current) clearTimeout(highlightTimer.current)
     try {
       await api.seed()
       await api.refreshForecast({ simulate_cold_wave: true })
@@ -326,9 +401,15 @@ export default function App() {
 
   return <div className={'app' + (extreme ? ' is-extreme' : '')}>
     <Scenery paused={false} extreme={extreme} section={home ? 'forecast' : page} />
-    <Header page={page} onNavigate={navigate} onCall={() => setModal('')} />
+    <Header
+      page={page}
+      lockedGuardId={lockedGuardId}
+      onNavigate={navigate}
+      onCall={() => setModal('')}
+      onOpenDemoTools={() => setDrawerOpen(true)}
+    />
 
-    {/* TAB 1: TONIGHT (Home) — Iconic original snowy watchtower hero + big forecast panel only */}
+    {/* TAB 1: TONIGHT (Home) — Original iconic hero + big forecast panel only */}
     {home && (
       <main className="wrap stage home hero-stage">
         {errorMsg && <div role="alert" className="aws-toast is-error">{errorMsg}</div>}
@@ -341,8 +422,7 @@ export default function App() {
             <button onClick={() => navigate('roster')} title="Open night roster">
               <UsersRound size={17}/>{available}/{guards.length} guards available · {coverage.covered}/{coverage.total} covered
             </button>
-            <i />
-            <span className="font-mono hero-sync">{busy ? 'Syncing AWS...' : forecastTimeLabel}</span>
+            <span className="font-mono hero-sync-pill">{busy ? 'Syncing AWS...' : forecastTimeLabel}</span>
             {uncoveredCount > 0 && (
               <span className="attention-pill"><AlertTriangle size={12}/>{uncoveredCount} needs cover</span>
             )}
@@ -353,7 +433,7 @@ export default function App() {
           <WeatherBar
             slots={slots}
             extreme={extreme}
-            onToggle={toggleColdWave}
+            onSetColdWave={setColdWave}
             onOverride={onOverride}
             manual={manual}
             variant="hero"
@@ -381,7 +461,7 @@ export default function App() {
           <WeatherBar
             slots={slots}
             extreme={extreme}
-            onToggle={toggleColdWave}
+            onSetColdWave={setColdWave}
             onOverride={onOverride}
             manual={manual}
             variant="compact"
@@ -398,6 +478,7 @@ export default function App() {
             highlightType={highlightType}
             busy={busy}
             onCall={setModal}
+            onManualAssign={setAssignShift}
             onGenerate={regenerateRoster}
             onReset={resetRoster}
           />
@@ -405,7 +486,7 @@ export default function App() {
       </main>
     )}
 
-    {/* TAB 3: GUARD VIEW — Scaled-up phone frame, no hero */}
+    {/* TAB 3: GUARD VIEW — Supports #guard (preview dropdown) and #guard/{guard_id} (locked single card) */}
     {page === 'guard' && (
       <main className="wrap main-shell">
         {errorMsg && <div role="alert" className="aws-toast is-error">{errorMsg}</div>}
@@ -413,22 +494,14 @@ export default function App() {
           guards={guards}
           shifts={shifts}
           slots={slots}
+          lockedGuardId={lockedGuardId}
+          loading={busy && !roster}
           language={language}
           onChangeLanguage={setLanguage}
           onReportAbsent={handleCall}
         />
       </main>
     )}
-
-    {/* Demo tools drawer button (bottom-right, never covers content) */}
-    <button
-      type="button"
-      className="demo-tools-fab"
-      onClick={() => setDrawerOpen(true)}
-    >
-      <Wrench size={15} />
-      <span>Demo tools</span>
-    </button>
 
     <DemoToolsDrawer
       isOpen={drawerOpen}
@@ -442,6 +515,9 @@ export default function App() {
     />
 
     {modal !== null && <CallInModal guards={guards} selectedGuard={modal} onReport={handleCall}
-      onClose={() => setModal(null)} unit="C"/>}
+      onMarkAvailable={handleMarkAvailable} onClose={() => setModal(null)} unit="C"/>}
+
+    {assignShift && <ManualAssignModal shift={assignShift} onAssign={handleManualAssign}
+      onClose={() => setAssignShift(null)} />}
   </div>
 }

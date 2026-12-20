@@ -7,12 +7,14 @@ from decimal import Decimal
 
 import boto3
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 
 import planner
 from forecast import build_forecast
 
 IST = timezone(timedelta(hours=5, minutes=30))
 _local = threading.local()   # boto3 resources are not thread-safe, so each thread gets its own
+sns = boto3.client("sns")
 
 
 def table(env_name):
@@ -135,6 +137,28 @@ def sorted_posts():
     return sorted(scan_all(table("POSTS_TABLE")), key=lambda p: int(p["priority"]))
 
 
+def notify_uncovered(uncovered_shifts):
+    """Publish ONE SNS email when a re-plan leaves one or more slots uncovered."""
+    if not uncovered_shifts:
+        return 0
+    topic_arn = os.environ.get("SNS_TOPIC_ARN")
+    if not topic_arn:
+        return 0
+    first = uncovered_shifts[0]
+    headline = f"FrostSentinel: {first['post_name']} {first['slot']} is uncovered. No eligible guard. Call external relief."
+    if len(uncovered_shifts) == 1:
+        body = f"{headline}\n"
+    else:
+        listing = "\n".join(f"- {s['post_name']} {s['slot']}" for s in uncovered_shifts)
+        body = f"{headline}\n\nAll uncovered slots ({len(uncovered_shifts)}):\n{listing}\n"
+    try:
+        sns.publish(TopicArn=topic_arn, Subject=headline[:99], Message=body)
+        return 1
+    except ClientError as err:
+        print(f"SNS uncovered alert failed: {err}")
+        return 0
+
+
 def generate(roster_date):
     guards, posts = sorted_guards(), sorted_posts()
     if not guards or not posts:
@@ -161,20 +185,46 @@ def generate(roster_date):
         table("GUARDS_TABLE").put_item(Item=g)
     covered = sum(1 for s in plan if s["status"] == "assigned")
     severe = sum(1 for sl in slots if sl["label"] == "Severe")
-    log_event(roster_date, "roster", f"Roster generated: {covered}/{len(plan)} slots covered ({severe} Severe window(s)).")
+    uncovered = [s for s in plan if s["status"] != "assigned"]
+    alert_sent = notify_uncovered(uncovered)
+    alert_note = " (1 uncovered SNS alert sent)" if alert_sent else ""
+    log_event(roster_date, "roster", f"Roster generated: {covered}/{len(plan)} slots covered ({severe} Severe window(s)){alert_note}.")
     return True
 
 
 def get_roster(roster_date):
     forecast = table("FORECASTS_TABLE").get_item(Key={"roster_date": roster_date}).get("Item")
+    forecast_slots = forecast["slots"] if forecast else []
+    guards = sorted_guards()
     shifts = load_shifts(roster_date)
     covered = sum(1 for s in shifts if s["status"] == "assigned")
+
+    if forecast_slots and any(s.get("status") != "assigned" for s in shifts):
+        assigned = planner.assignments_from_shifts(shifts)
+        enriched = []
+        for s in shifts:
+            if s.get("status") != "assigned":
+                idx = int(s["slot_index"])
+                eligible = [
+                    {
+                        "guard_id": g["guard_id"],
+                        "name": g["name"],
+                        "exposed_hours_tonight": g.get("exposed_hours_tonight", 0),
+                    }
+                    for g in guards
+                    if planner.is_allowed(g, idx, s["exposure"], forecast_slots, assigned)
+                ]
+                enriched.append({**s, "eligible_guards": eligible})
+            else:
+                enriched.append(s)
+        shifts = enriched
+
     return {
         "roster_date": roster_date,
-        "forecast": forecast["slots"] if forecast else [],
+        "forecast": forecast_slots,
         "cold_wave_simulated": bool(forecast and forecast.get("cold_wave_simulated")),
         "posts": sorted_posts(),
-        "guards": sorted_guards(),
+        "guards": guards,
         "shifts": shifts,
         "coverage": {"covered": covered, "total": len(shifts)},
         "events": load_events(roster_date),

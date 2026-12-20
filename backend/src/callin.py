@@ -19,7 +19,7 @@ from botocore.exceptions import ClientError
 
 import planner
 from roster import (generate, get_roster, load_forecast, load_shifts, lock_id,
-                    log_event, resp, sorted_guards, table, today)
+                    log_event, notify_uncovered, resp, sorted_guards, table, today)
 
 client = boto3.client("dynamodb")
 sns = boto3.client("sns")
@@ -132,11 +132,14 @@ def refresh_stats(roster_date):
 
 def notify(results, forecast_slots, sick_name):
     sent = 0
+    app_url = os.environ.get("APP_URL", "")
     for r in results:
         if r["status"] != "assigned":
             continue
         shift = next(s for s in load_shifts(today()) if s["shift_id"] == r["shift_id"])
-        subject, body = planner.alert_message(shift, forecast_slots[r["slot_index"]], sick_name)
+        subject, body = planner.alert_message(
+            shift, forecast_slots[r["slot_index"]], sick_name, app_url=app_url
+        )
         try:
             sns.publish(TopicArn=os.environ["SNS_TOPIC_ARN"], Subject=subject, Message=body)
             sent += 1
@@ -168,17 +171,118 @@ def callin(roster_date, guard_id):
     results = [assign_with_retry(roster_date, s, forecast_slots, guard_id) for s in affected]
     refresh_stats(roster_date)
     emails = notify(results, forecast_slots, sick["name"])
+    uncovered_results = [r for r in results if r["status"] != "assigned"]
+    uncovered_alerts = notify_uncovered(uncovered_results)
     repls = ", ".join(f"{r['new_guard']} ({r['post_name']})" for r in results if r["status"] == "assigned") or "no eligible replacement"
+    alert_suffix = f", {uncovered_alerts} uncovered alert sent" if uncovered_alerts else ""
     log_event(
         roster_date,
         "callin",
-        f"{sick['name']} marked absent -> {len(results)} slot(s) re-planned, {len(shifts) - len(results)} untouched -> {repls} ({emails} SNS email sent).",
+        f"{sick['name']} marked absent -> {len(results)} slot(s) re-planned, {len(shifts) - len(results)} untouched -> {repls} ({emails} SNS email sent{alert_suffix}).",
     )
 
     return 200, {
         "guard_id": guard_id, "guard_name": sick["name"],
         "slots_changed": len(results), "slots_untouched": len(shifts) - len(results),
-        "changes": results, "emails_sent": emails,
+        "changes": results, "emails_sent": emails + uncovered_alerts,
+        "uncovered_alert_sent": bool(uncovered_alerts),
+        "roster": get_roster(roster_date),
+    }
+
+
+def mark_available(roster_date, guard_id):
+    """Restore an absent guard to available and fill ONLY uncovered slots via TransactWriteItems."""
+    guards = sorted_guards()
+    guard = next((g for g in guards if g["guard_id"] == guard_id), None)
+    if not guard:
+        return 404, {"error": f"Unknown guard {guard_id}"}
+    shifts = load_shifts(roster_date)
+    if not shifts:
+        return 400, {"error": "No roster yet. Call POST /roster/generate first."}
+
+    table("GUARDS_TABLE").update_item(
+        Key={"guard_id": guard_id},
+        UpdateExpression="SET #s = :a",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":a": "available"},
+    )
+
+    forecast_slots = load_forecast(roster_date)
+    uncovered = sorted(
+        (s for s in shifts if s.get("status") != "assigned"),
+        key=lambda s: (s["exposure"] != "exposed", planner.severity(s["weather_label"]), int(s["slot_index"])),
+    )
+
+    # Fill ONLY uncovered shifts using existing planner + TransactWriteItems lock (old_guard_id=None)
+    results = [assign_with_retry(roster_date, s, forecast_slots, None) for s in uncovered]
+    filled = [r for r in results if r["status"] == "assigned"]
+    refresh_stats(roster_date)
+    emails = notify(filled, forecast_slots, None)
+
+    untouched = len(shifts) - len(filled)
+    remaining_uncovered = len(uncovered) - len(filled)
+    filled_desc = ", ".join(f"{r['new_guard']} ({r['post_name']} {r['slot']})" for r in filled) or "no uncovered slots filled"
+    log_event(
+        roster_date,
+        "available",
+        f"{guard['name']} marked available -> {len(filled)} uncovered slot(s) filled, {untouched} existing untouched, {remaining_uncovered} still uncovered -> {filled_desc} ({emails} SNS email sent).",
+    )
+
+    return 200, {
+        "guard_id": guard_id,
+        "guard_name": guard["name"],
+        "slots_filled": len(filled),
+        "slots_untouched": untouched,
+        "uncovered_remaining": remaining_uncovered,
+        "changes": filled,
+        "emails_sent": emails,
+        "roster": get_roster(roster_date),
+    }
+
+
+def manual_assign(roster_date, shift_id, guard_id):
+    """Assign an eligible guard to an uncovered shift using TransactWriteItems (no rule overrides)."""
+    shifts = load_shifts(roster_date)
+    if not shifts:
+        return 400, {"error": "No roster yet. Call POST /roster/generate first."}
+    shift = next((s for s in shifts if s["shift_id"] == shift_id), None)
+    if not shift:
+        return 404, {"error": f"Unknown shift {shift_id}"}
+    if shift.get("status") == "assigned":
+        return 409, {"error": f"{shift['post_name']} ({shift['slot']}) is already covered."}
+
+    guards = sorted_guards()
+    guard = next((g for g in guards if g["guard_id"] == guard_id), None)
+    if not guard:
+        return 404, {"error": f"Unknown guard {guard_id}"}
+
+    forecast_slots = load_forecast(roster_date)
+    assigned = planner.assignments_from_shifts(shifts)
+    idx = int(shift["slot_index"])
+    if not planner.is_allowed(guard, idx, shift["exposure"], forecast_slots, assigned):
+        return 400, {"error": f"{guard['name']} is not eligible for {shift['post_name']} ({shift['slot']}) under planner rules."}
+
+    try:
+        transact_assign(roster_date, shift, guard, None)
+    except ClientError as err:
+        if err.response["Error"]["Code"] == "TransactionCanceledException":
+            return 409, {"error": "Slot or guard lock changed concurrently. Refresh and try again."}
+        raise
+
+    refresh_stats(roster_date)
+    emails = notify([{"shift_id": shift["shift_id"], "slot_index": idx, "status": "assigned"}], forecast_slots, None)
+    log_event(
+        roster_date,
+        "manual",
+        f"Manual assign: {guard['name']} -> {shift['post_name']} ({shift['slot']}) via DynamoDB lock ({emails} SNS email sent).",
+    )
+    return 200, {
+        "shift_id": shift_id,
+        "guard_id": guard_id,
+        "guard_name": guard["name"],
+        "post_name": shift["post_name"],
+        "slot": shift["slot"],
+        "emails_sent": emails,
         "roster": get_roster(roster_date),
     }
 
@@ -347,6 +451,16 @@ def lambda_handler(event, context):
             if not body.get("guard_id"):
                 return resp(400, {"error": "guard_id is required"})
             code, data = callin(today(), body["guard_id"])
+            return resp(code, data)
+        if route == "POST /guard/available":
+            if not body.get("guard_id"):
+                return resp(400, {"error": "guard_id is required"})
+            code, data = mark_available(today(), body["guard_id"])
+            return resp(code, data)
+        if route == "POST /shift/assign":
+            if not body.get("shift_id") or not body.get("guard_id"):
+                return resp(400, {"error": "shift_id and guard_id are required"})
+            code, data = manual_assign(today(), body["shift_id"], body["guard_id"])
             return resp(code, data)
         if route == "POST /demo/conflict":
             code, data = demo_conflict(today())

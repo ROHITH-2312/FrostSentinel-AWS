@@ -1,10 +1,10 @@
-import { ChevronDown, RotateCcw } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
 import { LEVELS, timeRange } from '../shift'
 
 export default function WeatherBar({
   slots,
   extreme,
-  onToggle,
+  onSetColdWave,
   onOverride,
   manual,
   variant = 'hero',
@@ -21,15 +21,23 @@ export default function WeatherBar({
               {extreme ? 'SIMULATED' : 'LIVE OPEN-METEO'}
             </span>
           </div>
-          <button
-            className="switch"
-            role="switch"
-            aria-checked={extreme}
-            title="Write a simulated cold-wave forecast to DynamoDB and run the real Lambda planner."
-            onClick={onToggle}
-          >
-            Simulate cold wave<span className="track"><i /></span>
-          </button>
+
+          <div className="mode-segments" role="group" aria-label="Forecast mode">
+            <button
+              type="button"
+              aria-pressed={!extreme}
+              onClick={() => { if (extreme) onSetColdWave(false) }}
+            >
+              Live forecast
+            </button>
+            <button
+              type="button"
+              aria-pressed={extreme}
+              onClick={() => { if (!extreme) onSetColdWave(true) }}
+            >
+              Simulated cold wave
+            </button>
+          </div>
         </div>
 
         <div className="strip-grid">
@@ -41,7 +49,7 @@ export default function WeatherBar({
               </div>
               <div className="intensity">
                 <label className={'level ' + s.label} title={'Change severity for ' + s.slot}>
-                  <i className="dot" /> {s.label} · {s.max_outdoor_hours ?? 2}h cap <ChevronDown size={13} />
+                  <i className="dot" /> {s.label} · {s.max_outdoor_hours ?? 2}h cap
                   <select
                     aria-label={'Override cold severity for ' + s.slot}
                     value={s.overridden ? s.label : 'Default'}
@@ -76,9 +84,8 @@ export default function WeatherBar({
     )
   }
 
-  // Hero variant for Tonight (home): big temperatures, clear icons, LIVE/SIMULATED badge, no toggle, no °C/°F
   return (
-    <section className="glass weather hero-weather" aria-labelledby="forecast-title">
+    <section className="solid-panel hero-weather" aria-labelledby="forecast-title">
       <div className="forecast-top">
         <div className="inline heading" style={{ flexWrap: 'wrap' }}>
           <h2 id="forecast-title">Overnight forecast</h2>
@@ -100,7 +107,7 @@ export default function WeatherBar({
               </div>
               <div className="intensity">
                 <label className={'level ' + s.label} title={'Change severity for ' + s.slot}>
-                  <i className="dot" /> {s.label} · {s.max_outdoor_hours ?? 2}h cap <ChevronDown size={14} />
+                  <i className="dot" /> {s.label} · {s.max_outdoor_hours ?? 2}h cap
                   <select
                     aria-label={'Override cold severity for ' + s.slot}
                     value={s.overridden ? s.label : 'Default'}

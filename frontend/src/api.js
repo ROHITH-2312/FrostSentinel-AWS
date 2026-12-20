@@ -39,6 +39,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ guard_id: guardId }),
     }),
+  markAvailable: (guardId) =>
+    request('/guard/available', {
+      method: 'POST',
+      body: JSON.stringify({ guard_id: guardId }),
+    }),
+  manualAssign: (shiftId, guardId) =>
+    request('/shift/assign', {
+      method: 'POST',
+      body: JSON.stringify({ shift_id: shiftId, guard_id: guardId }),
+    }),
   runConflictDemo: () => request('/demo/conflict', { method: 'POST' }),
 }
 

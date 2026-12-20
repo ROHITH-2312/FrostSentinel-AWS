@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Building2, CheckCircle2, Clock3, Mail, Signal, Snowflake, ThermometerSnowflake, UserRoundMinus, Wifi } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { AlertTriangle, Building2, CheckCircle2, Clock3, Signal, Snowflake, ThermometerSnowflake, UserRoundMinus, Wifi } from 'lucide-react'
 import { timeRange } from '../shift'
 
 const COPY = {
@@ -8,24 +8,44 @@ const COPY = {
     viewing: 'Preview guard',
     onDuty: 'On duty tonight',
     offDuty: 'Absent tonight',
-    outdoorCap: 'Outdoor cap',
-    warmup: 'Warm-up break',
+    window: 'Window',
+    feelsLike: 'Feels like',
+    indoorGuidance: 'Indoor post, no outdoor limit',
+    exposedGuidance: (cap) => `Max ${cap}h outdoors, then move to a sheltered post`,
+    weatherLabels: { Normal: 'Normal', Cold: 'Cold', Severe: 'Severe' },
     cantMakeIt: "I can't make it tonight",
-    submitting: 'Finding cover on AWS...',
+    tapAgain: 'Tap again to confirm',
+    cancel: 'Cancel',
+    submitting: 'Reporting absence...',
+    reportedOk: 'Reported. The roster is being re-planned.',
+    notFound: 'Duty card not found',
+    notFoundSub: 'Check the guard link from your supervisor or alert email.',
+    absentReassigned: "You're marked absent tonight. Your shifts were reassigned.",
     noShifts: 'No shifts assigned tonight.',
     pilotNote: 'In a real society pilot, the supervisor forwards this link on WhatsApp. AWS SNS email is used for this demo.',
+    absentSuffix: ' · Absent',
   },
   hi: {
     brand: 'FrostSentinel · गार्ड',
     viewing: 'गार्ड चुनें',
     onDuty: 'आज रात ड्यूटी पर',
     offDuty: 'आज रात अनुपस्थित',
-    outdoorCap: 'बाहरी सीमा',
-    warmup: 'वार्म-अप ब्रेक',
+    window: 'समय',
+    feelsLike: 'महसूस तापमान',
+    indoorGuidance: 'इनडोर पोस्ट, बाहरी समय सीमा नहीं',
+    exposedGuidance: (cap) => `अधिकतम ${cap} घंटे बाहर, फिर इनडोर पोस्ट पर जाएँ`,
+    weatherLabels: { Normal: 'सामान्य', Cold: 'ठंड', Severe: 'गंभीर ठंड' },
     cantMakeIt: 'मैं आज रात ड्यूटी पर नहीं आ पाऊँगा',
-    submitting: 'सुपरवाइज़र को सूचित कर रहे हैं...',
-    noShifts: 'आज रात कोई शिफ्ट नहीं है।',
+    tapAgain: 'पुष्टि करने के लिए फिर से टैप करें',
+    cancel: 'रद्द करें',
+    submitting: 'अनुपस्थिति दर्ज की जा रही है...',
+    reportedOk: 'सूचना दर्ज हो गई। रोस्टर फिर से तैयार किया जा रहा है।',
+    notFound: 'ड्यूटी कार्ड नहीं मिला',
+    notFoundSub: 'सुपरवाइज़र या अलर्ट ईमेल से मिला लिंक दोबारा जांचें।',
+    absentReassigned: 'आप आज रात अनुपस्थित दर्ज हैं। आपकी शिफ्ट दूसरे गार्ड को सौंप दी गई हैं।',
+    noShifts: 'आज रात कोई शिफ्ट निर्धारित नहीं है।',
     pilotNote: 'असली पायलट में सुपरवाइज़र यह लिंक WhatsApp पर भेजते हैं। इस डेमो के लिए AWS SNS ईमेल उपयोग किया गया है।',
+    absentSuffix: ' · अनुपस्थित',
   },
 }
 
@@ -33,28 +53,52 @@ export default function GuardView({
   guards = [],
   shifts = [],
   slots = [],
+  lockedGuardId = null,
+  loading = false,
   language = 'en',
   onChangeLanguage,
   onReportAbsent,
 }) {
-  const [selectedId, setSelectedId] = useState(guards[0]?.id || 'G1')
+  const [selectedId, setSelectedId] = useState(lockedGuardId || guards[0]?.id || 'G1')
+  const [confirmStep, setConfirmStep] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [result, setResult] = useState(null)
+  const [reported, setReported] = useState(false)
   const [error, setError] = useState('')
 
-  const guard = guards.find((g) => g.id === selectedId) || guards[0]
-  const myShifts = guard ? shifts.filter((s) => s.guard_id === guard.id && s.status === 'assigned') : []
-  const c = COPY[language === 'hi' ? 'hi' : 'en']
+  useEffect(() => {
+    setConfirmStep(false)
+    setReported(false)
+    setError('')
+    if (lockedGuardId) setSelectedId(lockedGuardId)
+  }, [lockedGuardId])
 
-  async function handleAbsent() {
-    if (!guard) return
+  const activeId = lockedGuardId || selectedId
+  const guard = lockedGuardId
+    ? guards.find((g) => g.id.toLowerCase() === lockedGuardId.toLowerCase()) || null
+    : guards.find((g) => g.id === activeId) || guards[0] || null
+
+  const myShifts = guard
+    ? shifts.filter((s) => s.guard_id === guard.id && s.status === 'assigned')
+    : []
+  const c = COPY[language === 'hi' ? 'hi' : 'en']
+  const isNotFound = Boolean(lockedGuardId) && !loading && !guard
+
+  async function handleAbsentClick() {
+    if (!guard || submitting) return
+    if (!confirmStep) {
+      setConfirmStep(true)
+      setError('')
+      return
+    }
     setSubmitting(true)
     setError('')
     try {
-      const res = await onReportAbsent(guard.id)
-      setResult(res)
+      await onReportAbsent(guard.id)
+      setReported(true)
+      setConfirmStep(false)
     } catch (err) {
-      setError(err.message || 'Could not submit absence.')
+      setError(err.message || 'Could not report absence. Please try again.')
+      setConfirmStep(false)
     } finally {
       setSubmitting(false)
     }
@@ -63,23 +107,26 @@ export default function GuardView({
   return (
     <section className="guard-stage" aria-label="Guard mobile view" lang={language}>
       <div className="guard-controls">
-        <label className="guard-switcher">
-          <span>{c.viewing}</span>
-          <select
-            value={guard?.id || ''}
-            onChange={(e) => {
-              setSelectedId(e.target.value)
-              setResult(null)
-              setError('')
-            }}
-          >
-            {guards.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name} ({g.id}){!g.available ? ' · Absent' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!lockedGuardId && (
+          <label className="guard-switcher">
+            <span>{c.viewing}</span>
+            <select
+              value={guard?.id || ''}
+              onChange={(e) => {
+                setSelectedId(e.target.value)
+                setConfirmStep(false)
+                setReported(false)
+                setError('')
+              }}
+            >
+              {guards.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name} ({g.id}){!g.available ? c.absentSuffix : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="segments languages" role="group" aria-label="Language">
           {['en', 'hi'].map((l) => (
             <button
@@ -94,7 +141,7 @@ export default function GuardView({
         </div>
       </div>
 
-      {/* Scaled-up Mobile Phone Frame (~10% larger for 1080p video readability) */}
+      {/* Scaled-up Mobile Phone Frame */}
       <div className="phone-frame">
         <div className="phone-notch" aria-hidden="true" />
         <div className="phone-statusbar font-mono" aria-hidden="true">
@@ -116,84 +163,97 @@ export default function GuardView({
             )}
           </div>
 
-          {guard && <h2 className="phone-guard-name">{guard.name}</h2>}
-
-          {error && <p className="aws-toast is-error">{error}</p>}
-
-          {result && (
-            <div className="guard-confirm" role="status">
-              <div className="inline">
-                <CheckCircle2 size={17} />
-                <strong>{result.slots_changed} slot(s) covered ({result.slots_untouched} untouched)</strong>
-              </div>
-              <p className="muted" style={{ marginTop: '5px', fontSize: '.86rem' }}>
-                <Mail size={14} style={{ display: 'inline', marginRight: '5px' }} />
-                {result.replacement
-                  ? `${result.replacement} notified via AWS SNS (${result.emails_sent} sent).`
-                  : 'Supervisor alerted via AWS SNS.'}
-              </p>
-            </div>
-          )}
-
-          {myShifts.length === 0 ? (
-            <div className="empty" style={{ padding: '24px 0' }}>
-              <p>{c.noShifts}</p>
+          {isNotFound ? (
+            <div className="guard-not-found" role="alert">
+              <AlertTriangle size={26} />
+              <h3>{c.notFound}</h3>
+              <p className="muted">{c.notFoundSub}</p>
             </div>
           ) : (
-            <div className="guard-shift-list">
-              {myShifts.map((s) => {
-                const slotInfo = slots.find((sl) => sl.raw_slot === s.slot) || {}
-                const end = s.slot.split('-')[1] || '04:00'
-                const exposed = s.exposure === 'exposed'
-                return (
-                  <article key={s.shift_id} className={'guard-shift-item ' + s.weather_label}>
-                    <div className="guard-shift-top">
-                      <div className="inline">
-                        {exposed ? <Snowflake size={17} /> : <Building2 size={17} />}
-                        <h3>{s.post_name}</h3>
-                      </div>
-                      <span className="roster-pill">
-                        <i className="dot" />
-                        {s.weather_label}
-                      </span>
-                    </div>
-                    <dl className="guard-shift-meta">
-                      <div>
-                        <dt><Clock3 size={13} /> Window</dt>
-                        <dd className="font-mono">{timeRange(s.slot.replace('-', '–'))}</dd>
-                      </div>
-                      <div>
-                        <dt><ThermometerSnowflake size={13} /> Feels like</dt>
-                        <dd className="font-mono">{Number(s.feels_like_c).toFixed(1)}°C</dd>
-                      </div>
-                      <div>
-                        <dt>{c.outdoorCap}</dt>
-                        <dd>{exposed ? `${slotInfo.max_outdoor_hours ?? 2}h max` : 'Indoor'}</dd>
-                      </div>
-                      <div>
-                        <dt>{c.warmup}</dt>
-                        <dd>{exposed ? `${end} break` : 'Sheltered'}</dd>
-                      </div>
-                    </dl>
-                  </article>
-                )
-              })}
-            </div>
-          )}
+            <>
+              {guard && <h2 className="phone-guard-name">{guard.name}</h2>}
 
-          {guard?.available && myShifts.length > 0 && (
-            <button
-              type="button"
-              className="primary guard-absent-btn"
-              onClick={handleAbsent}
-              disabled={submitting}
-            >
-              <UserRoundMinus size={18} />
-              <span>{submitting ? c.submitting : c.cantMakeIt}</span>
-            </button>
-          )}
+              {error && <p className="aws-toast is-error" role="alert">{error}</p>}
 
-          <p className="phone-note">{c.pilotNote}</p>
+              {reported && (
+                <div className="guard-confirm" role="status">
+                  <div className="inline">
+                    <CheckCircle2 size={17} />
+                    <strong>{c.reportedOk}</strong>
+                  </div>
+                </div>
+              )}
+
+              {myShifts.length === 0 ? (
+                <div className="empty" style={{ padding: '24px 0' }}>
+                  <p>{guard && !guard.available ? c.absentReassigned : c.noShifts}</p>
+                </div>
+              ) : (
+                <div className="guard-shift-list">
+                  {myShifts.map((s) => {
+                    const slotInfo = slots.find((sl) => sl.raw_slot === s.slot) || {}
+                    const cap = slotInfo.max_outdoor_hours ?? 2
+                    const exposed = s.exposure === 'exposed'
+                    const weatherText = c.weatherLabels[s.weather_label] || s.weather_label
+                    return (
+                      <article key={s.shift_id} className={'guard-shift-item ' + s.weather_label}>
+                        <div className="guard-shift-top">
+                          <div className="inline">
+                            {exposed ? <Snowflake size={17} /> : <Building2 size={17} />}
+                            <h3>{s.post_name}</h3>
+                          </div>
+                          <span className="roster-pill">
+                            <i className="dot" />
+                            {weatherText}
+                          </span>
+                        </div>
+                        <dl className="guard-shift-meta">
+                          <div>
+                            <dt><Clock3 size={13} /> {c.window}</dt>
+                            <dd className="font-mono">{timeRange(s.slot.replace('-', '–'))}</dd>
+                          </div>
+                          <div>
+                            <dt><ThermometerSnowflake size={13} /> {c.feelsLike}</dt>
+                            <dd className="font-mono">{Number(s.feels_like_c).toFixed(1)}°C</dd>
+                          </div>
+                        </dl>
+                        <p className="guard-guidance">
+                          {exposed ? c.exposedGuidance(cap) : c.indoorGuidance}
+                        </p>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+
+              {guard?.available && myShifts.length > 0 && (
+                <div className="guard-action-stack">
+                  <button
+                    type="button"
+                    className={'primary guard-absent-btn' + (confirmStep ? ' is-confirming' : '')}
+                    onClick={handleAbsentClick}
+                    disabled={submitting}
+                  >
+                    <UserRoundMinus size={18} />
+                    <span>
+                      {submitting ? c.submitting : confirmStep ? c.tapAgain : c.cantMakeIt}
+                    </span>
+                  </button>
+                  {confirmStep && !submitting && (
+                    <button
+                      type="button"
+                      className="text-button guard-cancel-btn"
+                      onClick={() => setConfirmStep(false)}
+                    >
+                      {c.cancel}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <p className="phone-note">{c.pilotNote}</p>
+            </>
+          )}
         </div>
       </div>
     </section>

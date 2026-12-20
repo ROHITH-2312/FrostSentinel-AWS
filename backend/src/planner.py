@@ -156,25 +156,28 @@ def replan_guard(guards, shifts, forecast_slots, sick_id):
     return changes
 
 
-def alert_message(shift, forecast_slot, replaced_name=None):
+def alert_message(shift, forecast_slot, replaced_name=None, app_url=None):
     """Text of the email/SNS alert for a guard's new assignment (pure, easy to test)."""
     start, end = shift["slot"].split("-")
     temp = forecast_slot["feels_like_c"]
     limit = int(forecast_slot["max_outdoor_hours"])
     if shift["exposure"] == "exposed":
-        where = (f"Outdoor limit: {limit} hours. Warm-up break at {end}, "
-                 "after your outdoor stretch.")
+        where = f"Max {limit}h outdoors, then move to a sheltered post."
     else:
         where = "This is an indoor post, so no outdoor limit applies."
     why = f" (covering for {replaced_name})" if replaced_name else ""
-    subject = f"WinterShift: {shift['guard_name']} -> {shift['post_name']} {shift['slot']}"
+    subject = f"FrostSentinel: {shift['guard_name']} -> {shift['post_name']} {shift['slot']}"
+    base = (app_url or "").strip().rstrip("/")
+    guard_id = shift.get("guard_id")
+    link_line = f"Open your duty card: {base}/#guard/{guard_id}\n" if base and guard_id else ""
     body = (
-        f"Hello {shift['guard_name']},\n\n"
+        f"Hello {shift['guard_name']},\n"
         f"New assignment{why}:\n"
         f"  Post: {shift['post_name']} ({shift['exposure']})\n"
         f"  Time: {start} to {end}\n"
         f"  Feels like: {temp} C ({shift['weather_label']})\n"
-        f"  {where}\n\n"
+        f"  {where}\n"
+        f"{link_line}"
         "Limits are planning assumptions, not medical advice. Dress warm.\n"
     )
     return subject[:99], body

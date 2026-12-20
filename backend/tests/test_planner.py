@@ -68,13 +68,27 @@ class PlannerTests(unittest.TestCase):
         for gid, mine in assigned.items():
             self.assertLessEqual(p.exposed_hours(assigned, gid), p.MAX_EXPOSED_HOURS)
 
-    def test_alert_message_has_post_temp_limit_and_break(self):
-        shift = {"slot": "02:00-04:00", "guard_name": "Ravi", "post_name": "Main Gate",
-                 "exposure": "exposed", "weather_label": "Severe"}
-        subject, body = p.alert_message(shift, {"feels_like_c": D(4), "max_outdoor_hours": 2}, "Amit")
+    def test_alert_message_exposed_with_link(self):
+        shift = {"slot": "02:00-04:00", "guard_id": "G1", "guard_name": "Ravi",
+                 "post_name": "Main Gate", "exposure": "exposed", "weather_label": "Severe"}
+        subject, body = p.alert_message(
+            shift, {"feels_like_c": D(4), "max_outdoor_hours": 2}, "Amit",
+            app_url="https://example.amplify.app/",
+        )
+        self.assertTrue(subject.startswith("FrostSentinel:"))
         self.assertIn("Main Gate", subject)
-        for text in ("4 C", "Outdoor limit: 2 hours", "Warm-up break at 04:00", "covering for Amit"):
+        for text in ("4 C (Severe)", "Max 2h outdoors, then move to a sheltered post.",
+                     "covering for Amit", "Open your duty card: https://example.amplify.app/#guard/G1"):
             self.assertIn(text, body)
+
+    def test_alert_message_indoor_without_app_url(self):
+        shift = {"slot": "04:00-06:00", "guard_id": "G2", "guard_name": "Amit",
+                 "post_name": "Lobby Booth", "exposure": "sheltered", "weather_label": "Cold"}
+        subject, body = p.alert_message(shift, {"feels_like_c": D(7), "max_outdoor_hours": 2}, None, app_url="")
+        self.assertTrue(subject.startswith("FrostSentinel:"))
+        self.assertIn("This is an indoor post, so no outdoor limit applies.", body)
+        self.assertNotIn("Open your duty card:", body)
+        self.assertNotIn("covering for", body)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,8 @@ const KIND_LABEL = {
   forecast: 'WEATHER',
   roster: 'ROSTER',
   callin: 'CALL-IN + SNS',
+  available: 'AVAILABLE',
+  manual: 'MANUAL ASSIGN',
   conflict: 'DDB LOCK',
 }
 
@@ -20,6 +22,7 @@ export default function RosterPanel({
   highlightType = null,
   busy = false,
   onCall,
+  onManualAssign,
   onGenerate,
   onReset,
 }) {
@@ -112,10 +115,19 @@ export default function RosterPanel({
                             }
                           >
                             {uncovered ? (
-                              <div className="roster-uncovered">
-                                <AlertTriangle size={15} />
-                                <span>Uncovered</span>
-                              </div>
+                              <button
+                                type="button"
+                                className="cell-pick cell-pick-uncovered"
+                                onClick={() => shift && onManualAssign?.(shift)}
+                                disabled={busy || !shift}
+                                title="Click to assign an eligible guard"
+                              >
+                                <span className="roster-uncovered">
+                                  <AlertTriangle size={15} />
+                                  <span>Uncovered</span>
+                                </span>
+                                <span className="cell-hover-hint">Assign</span>
+                              </button>
                             ) : (
                               <button
                                 type="button"
@@ -150,7 +162,7 @@ export default function RosterPanel({
           <div className="panel-subhead">
             <div className="inline">
               <Shield size={18} />
-              <h3 id="exposure-inline-title">Outdoor exposure balance</h3>
+              <h3 id="exposure-inline-title">Planned outdoor exposure</h3>
             </div>
             <span className="muted font-mono">Max 4h / night</span>
           </div>
@@ -161,7 +173,20 @@ export default function RosterPanel({
                   <strong>{g.name}</strong>
                   <span className="exp-nums font-mono">
                     {!g.available ? (
-                      <em className="away-pill">Absent</em>
+                      <span className="absent-row-actions">
+                        <span className="absent-status">
+                          <i className="absent-dot" aria-hidden="true" />
+                          <em className="away-pill">Absent</em>
+                        </span>
+                        <button
+                          type="button"
+                          className="ghost mark-avail-btn"
+                          onClick={() => onCall(g.id)}
+                          disabled={busy}
+                        >
+                          Mark available
+                        </button>
+                      </span>
                     ) : (
                       <>
                         <span>{g.exposed_hours}h outdoor</span>

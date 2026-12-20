@@ -37,7 +37,7 @@ export default function ConflictCard({ guards, result, onResult, onRunConflict }
             Fires two simultaneous attempts (threads inside one Lambda behind a shared start barrier) claiming the same guard for two outdoor posts.
           </p>
         </div>
-        <button className="primary" onClick={run} disabled={running || !available.length}>
+        <button className="ghost" onClick={run} disabled={running || !available.length}>
           {result ? <RotateCcw size={15} /> : <Play size={15} />}
           {running ? 'Running live race...' : result ? 'Run again' : 'Run live conflict test'}
         </button>

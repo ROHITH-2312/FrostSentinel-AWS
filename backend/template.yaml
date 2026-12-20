@@ -6,6 +6,10 @@ Parameters:
   AlertEmail:
     Type: String
     Description: Your email address to receive live SNS shift alerts
+  AppUrl:
+    Type: String
+    Default: ""
+    Description: Optional base URL of the deployed frontend (used for guard duty card links in SNS emails)
 
 Globals:
   Function:
@@ -19,6 +23,7 @@ Globals:
         SHIFTS_TABLE: !Ref ShiftsTable
         FORECASTS_TABLE: !Ref ForecastsTable
         SNS_TOPIC_ARN: !Ref ShiftAlertsTopic
+        APP_URL: !Ref AppUrl
 
 Resources:
   # 1. API Gateway (gives our Lambdas web URLs)
@@ -147,6 +152,8 @@ Resources:
             TableName: !Ref ShiftsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref ForecastsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt ShiftAlertsTopic.TopicName
       Events:
         SeedApi:
           Type: HttpApi
@@ -197,6 +204,18 @@ Resources:
           Properties:
             ApiId: !Ref WinterShiftApi
             Path: /demo/conflict
+            Method: POST
+        MarkAvailableApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /guard/available
+            Method: POST
+        ManualAssignApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WinterShiftApi
+            Path: /shift/assign
             Method: POST
 
 Outputs:
